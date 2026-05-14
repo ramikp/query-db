@@ -1,0 +1,45 @@
+// Every icon in the app: 24×24 SVG markup, stroked with currentColor by Icon.svelte (round caps and joins).
+// One geometry for all of them: 2px corner radii, shapes inset to a 20px live area, so they sit evenly side by side.
+export const ICONS = {
+  back: '<path d="m15 18-6-6 6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+  copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+  database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/>',
+  download: '<path d="M12 3v12m0 0-5-5m5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  edit: '<path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16Z"/><path d="m13.5 6.5 4 4"/>',
+  eye: '<path d="M2.5 12C4.5 7.5 8 5 12 5s7.5 2.5 9.5 7c-2 4.5-5.5 7-9.5 7s-7.5-2.5-9.5-7Z"/><circle cx="12" cy="12" r="3"/>',
+  folder: '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.2a2 2 0 0 1 1.6.8L11.5 6.5h7A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z"/>',
+  history: '<path d="M3 12a9 9 0 1 0 2.64-6.36L3 8.3"/><path d="M3 3.5v4.8h4.8"/><path d="M12 7.5V12l3 2"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v10a2 2 0 0 0 2 2h3v-6h4v6h3a2 2 0 0 0 2-2V9"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16.5v-5M12 7.8h.01"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  /** Spinner: an open arc; give it class="spin" (app.css). */
+  loader: '<path d="M21 12a9 9 0 1 1-6.2-8.56"/>',
+  lock: '<rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>',
+  lockSolid: '<rect x="4" y="10.5" width="16" height="10.5" rx="2.5" fill="currentColor"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>',
+  monitor: '<rect x="2.5" y="4" width="19" height="13" rx="2.5"/><path d="M8.5 21h7M12 17v4"/>',
+  moon: '<path d="M20.5 14.1A8.5 8.5 0 1 1 9.9 3.5a6.5 6.5 0 0 0 10.6 10.6Z"/>',
+  play: '<path d="M7 4.9v14.2a1 1 0 0 0 1.53.85l11.2-7.1a1 1 0 0 0 0-1.7L8.53 4.05A1 1 0 0 0 7 4.9Z" fill="currentColor" stroke="none"/>',
+  plug: '<path d="M9 2.5v5M15 2.5v5"/><path d="M6 7.5h12v4a6 6 0 0 1-6 6 6 6 0 0 1-6-6Z"/><path d="M12 17.5v4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  /** Query: the console window from queryAdd, without the +. */
+  query: '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="m7.5 9.5 3 2.5-3 2.5M13 15h3.5"/>',
+  /** New query: a console window with a +. */
+  queryAdd: '<path d="M13 3.5H5.5A2.5 2.5 0 0 0 3 6v12.5A2.5 2.5 0 0 0 5.5 21H18a2.5 2.5 0 0 0 2.5-2.5V11"/><path d="m7.5 10.5 3 2.75-3 2.75M13 16h3.5"/><path d="M18.5 2.5v6M15.5 5.5h6"/>',
+  refresh: '<path d="M20.5 12a8.5 8.5 0 1 1-2.49-6.01L20.5 8.5"/><path d="M20.5 3.5v5h-5"/>',
+  rows: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.5-4.5"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/>',
+  star: '<path d="M11.52 2.94a.53.53 0 0 1 .96 0l2.3 4.67 5.15.75c.44.06.62.6.3.92l-3.73 3.63.88 5.13a.53.53 0 0 1-.78.56L12 16.18l-4.6 2.42a.53.53 0 0 1-.78-.56l.88-5.13L3.77 9.28a.53.53 0 0 1 .3-.92l5.15-.75Z"/>',
+  starSolid: '<path d="M11.52 2.94a.53.53 0 0 1 .96 0l2.3 4.67 5.15.75c.44.06.62.6.3.92l-3.73 3.63.88 5.13a.53.53 0 0 1-.78.56L12 16.18l-4.6 2.42a.53.53 0 0 1-.78-.56l.88-5.13L3.77 9.28a.53.53 0 0 1 .3-.92l5.15-.75Z" fill="currentColor"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.28 5.28l1.41 1.41M17.31 17.31l1.41 1.41M2.5 12h2M19.5 12h2M5.28 18.72l1.41-1.41M17.31 6.69l1.41-1.41"/>',
+  table: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M9.5 9.5V20"/>',
+  tableAdd: '<path d="M21 11V6.5A2.5 2.5 0 0 0 18.5 4h-13A2.5 2.5 0 0 0 3 6.5v11A2.5 2.5 0 0 0 5.5 20H11"/><path d="M3 9.5h18M9.5 9.5V20"/><path d="M18 14v6M15 17h6"/>',
+  trash: '<path d="M3.5 6h17M9 6V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V6"/><path d="M5.5 6l1 13.1A2 2 0 0 0 8.5 21h7a2 2 0 0 0 2-1.9l1-13.1"/><path d="M10 10.5v6M14 10.5v6"/>',
+  unlock: '<rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 7.75-1.4"/>',
+  updown: '<path d="m7.5 9 4.5-4.5L16.5 9M7.5 15l4.5 4.5 4.5-4.5"/>',
+};
+export type IconName = keyof typeof ICONS;
