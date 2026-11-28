@@ -1,0 +1,74 @@
+import { expect, test } from 'bun:test';
+import { ago, bytes, dayLabel, parseUrl, tagColor, uptime } from './kinds';
+
+test('postgres URL with encoded password', () => {
+  expect(parseUrl('postgres://app:p%40ss@db.example.com:6543/shop?sslmode=require')).toEqual({
+    kind: 'PostgreSQL', name: 'shop', host: 'db.example.com', port: '6543', user: 'app', password: 'p@ss', database: 'shop', srv: false,
+  });
+});
+
+test('hosted services are detected from the host', () => {
+  expect(parseUrl('postgresql://postgres:x@aws-0-ap-south-1.pooler.supabase.com:5432/postgres')?.kind).toBe('Supabase');
+  expect(parseUrl('postgres://u:x@ep-cool-123.ap-southeast-1.aws.neon.tech/neondb')?.kind).toBe('Neon');
+  expect(parseUrl('mysql://u:x@aws.connect.psdb.cloud/app')?.kind).toBe('PlanetScale');
+});
+
+test('mysql without database names the connection after the host', () => {
+  expect(parseUrl('mysql://root@localhost')).toMatchObject({ kind: 'MySQL', name: 'localhost', port: '', database: '' });
+});
+
+test('sqlite forms', () => {
+  expect(parseUrl('sqlite:///Users/me/notes.sqlite')).toMatchObject({ kind: 'SQLite', name: 'notes', database: '/Users/me/notes.sqlite' });
+  expect(parseUrl('~/data/app.db')).toMatchObject({ kind: 'SQLite', name: 'app', database: '~/data/app.db' });
+});
+
+test('mongodb and mongodb+srv (Atlas)', () => {
+  expect(parseUrl('mongodb://admin:p%40ss@localhost:27017/shop')).toEqual({
+    kind: 'MongoDB', name: 'shop', host: 'localhost', port: '27017', user: 'admin', password: 'p@ss', database: 'shop', srv: false,
+  });
+  expect(parseUrl('mongodb+srv://app:x@cluster0.ab1cd.mongodb.net/?retryWrites=true&w=majority')).toMatchObject({
+    kind: 'MongoDB', host: 'cluster0.ab1cd.mongodb.net', port: '', database: '', name: 'cluster0', srv: true,
+  });
+});
+
+test('rejects what it does not understand', () => {
+  expect(parseUrl('')).toBeNull();
+  expect(parseUrl('hello')).toBeNull();
+  expect(parseUrl('redis://localhost:6379')).toBeNull();
+});
+
+test('ago', () => {
+  const now = 1_000_000_000;
+  expect(ago(null, now)).toBe('Never');
+  expect(ago(now - 30, now)).toBe('Just now');
+  expect(ago(now - 120, now)).toBe('2 min ago');
+  expect(ago(now - 3600, now)).toBe('1 h ago');
+  expect(ago(now - 86400 * 1.5, now)).toBe('Yesterday');
+  expect(ago(now - 86400 * 3, now)).toBe('3 days ago');
+  expect(ago(now - 86400 * 8, now)).toBe('Last week');
+  expect(ago(now - 86400 * 15, now)).toBe('2 weeks ago');
+  expect(ago(now - 86400 * 40, now)).toBe('Last month');
+});
+
+test('tagColor: defaults fixed, custom tags stable', () => {
+  expect(tagColor('PROD')).toBe('#dc2626');
+  expect(tagColor('ANALYTICS')).toBe(tagColor('ANALYTICS'));
+});
+
+test('dayLabel', () => {
+  const now = new Date(2026, 10, 27, 15, 0); // Fri 27 Nov 2026
+  const at = (y: number, m: number, d: number, h = 9) => new Date(y, m, d, h).getTime() / 1000;
+  expect(dayLabel(at(2026, 10, 27, 1), now)).toBe('Today');
+  expect(dayLabel(at(2026, 10, 26, 23), now)).toBe('Yesterday');
+  expect(dayLabel(at(2026, 10, 25), now)).toBe('25-11-2026');
+  expect(dayLabel(at(2025, 0, 5), now)).toBe('05-01-2025');
+});
+
+test('bytes and uptime', () => {
+  expect(bytes(512)).toBe('512 B');
+  expect(bytes(1536)).toBe('1.5 KB');
+  expect(bytes(13 * 1024 * 1024)).toBe('13 MB');
+  expect(uptime(3 * 86400 + 4 * 3600 + 59)).toBe('3 d 4 h');
+  expect(uptime(5 * 3600 + 12 * 60)).toBe('5 h 12 min');
+  expect(uptime(480)).toBe('8 min');
+});

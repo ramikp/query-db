@@ -1,0 +1,160 @@
+/* Theme tokens. ui/lib/theme.svelte.ts sets <html data-theme="light|dark"> from the user's choice (System / Light / Dark).
+   Every colour in the app comes from here. */
+:root {
+  color-scheme: light;
+  --bg: #fbfbfa;          /* window background */
+  --surface: #ffffff;     /* cards, grid, inputs */
+  --sunken: #f5f5f3;      /* sidebar, bars */
+  --hover: #ececea;
+  --border: #e5e5e1;
+  --border-soft: #f0f0ed;
+  --text: #1c1c1a;
+  --text-2: #5c5c57;      /* secondary text */
+  --text-3: #8a8a84;      /* hints, NULL */
+  --accent: #2f6feb;
+  --accent-hover: #255fd1;
+  --accent-soft: #e4ecfc; /* selected item */
+  --accent-text: #1d3c86;
+  --row-sel: #eaf1fe;
+  --row-hover: #f6f8fc;
+  --focus: rgba(47, 111, 235, 0.18);
+  --danger: #b42318;
+  --ok: #0f6b3f;
+  --kw: #7c3aed;          /* SQL keywords */
+  --str: #0f7b4f;         /* SQL strings */
+  --fn: #c2410c;          /* SQL functions */
+  --ink: #1c1c1a;         /* primary dark button */
+  --ink-text: #ffffff;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 24px 60px -18px rgba(28, 40, 80, 0.25);
+  --glow: rgba(47, 111, 235, 0.07);
+  --tint-mix: 14%;        /* badge background strength */
+  --tint-text: black;     /* badge text is the tint mixed toward this */
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #161618;
+  --surface: #1e1e21;
+  --sunken: #19191b;
+  --hover: #2a2a2e;
+  --border: #2e2e33;
+  --border-soft: #26262a;
+  --text: #ececef;
+  --text-2: #a1a1aa;
+  --text-3: #71717a;
+  --accent: #4f8bff;
+  --accent-hover: #6b9dff;
+  --accent-soft: rgba(79, 139, 255, 0.16);
+  --accent-text: #a9c4ff;
+  --row-sel: rgba(79, 139, 255, 0.14);
+  --row-hover: rgba(255, 255, 255, 0.03);
+  --focus: rgba(79, 139, 255, 0.3);
+  --danger: #f97066;
+  --ok: #4ade80;
+  --kw: #c4a5ff;
+  --str: #6ee7a8;
+  --fn: #fdba74;
+  --ink: #ececef;
+  --ink-text: #161618;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 24px 60px -18px rgba(0, 0, 0, 0.7);
+  --glow: rgba(79, 139, 255, 0.1);
+  --tint-mix: 22%;
+  --tint-text: white;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+  color: var(--text); background: var(--bg); overflow: hidden;
+  -webkit-user-select: none; user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+input, textarea, select, .sel-text { -webkit-user-select: text; user-select: text; }
+[hidden] { display: none !important; }
+.mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.err { color: var(--danger); } .ok { color: var(--ok); }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+::selection { background: var(--focus); }
+
+/* layout */
+.view { height: 100vh; display: flex; overflow: hidden; }
+
+/* controls */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* tags: set --t from tagColor() (ui/lib/kinds.ts) */
+.tag {
+  font-size: 10.5px; font-weight: 600; letter-spacing: .04em; padding: 2px 6px; border-radius: 999px; white-space: nowrap;
+  background: color-mix(in srgb, var(--t) var(--tint-mix), transparent);
+  color: color-mix(in srgb, var(--t) 70%, var(--tint-text));
+}
+/* Tooltips: data-tip="…" on icon-only buttons (the label stays in aria-label). Shown below after a short pause. */
+:where([data-tip]) { position: relative; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 7px); left: 50%; transform: translateX(-50%); z-index: 100;
+  padding: 4px 8px; border-radius: 999px; background: var(--ink); color: var(--ink-text); box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.35);
+  font: 500 11.5px/1.3 -apple-system, system-ui, sans-serif; letter-spacing: 0; text-transform: none; white-space: nowrap; pointer-events: none;
+  animation: tip 0.12s ease-out 0.4s both;
+}
+[data-tip][data-tip-pos='end']::after { left: auto; right: 0; transform: none; animation-name: tip-end; }
+[data-tip][data-tip-pos='start']::after { left: 0; transform: none; animation-name: tip-end; }
+/* Inside a bottom bar (data-tips-up), tooltips open above so the window edge doesn't cut them off. */
+[data-tips-up] [data-tip]::after { top: auto; bottom: calc(100% + 7px); }
+@keyframes tip { from { opacity: 0; transform: translate(-50%, -3px); } }
+@keyframes tip-end { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { [data-tip]::after { animation: none !important; } }
+/* Busy icons: <Icon … class="spin" /> turns while a button's work runs (refresh, Run, dialogs, lock). */
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.badge { width: 36px; height: 36px; flex: none; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; }
+
+/* Workspace menus (row limit, database / schema switcher, sidebar right-click) and segmented controls */
+.menu-wrap { position: relative; }
+.menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 190px; padding: 6px;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow);
+  animation: drop 0.12s ease-out;
+}
+.menu-title { padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.menu button {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; height: 32px; padding: 0 10px;
+  border: 0; border-radius: 999px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.menu button:hover { background: var(--hover); }
+.menu button.on { color: var(--accent-text); font-weight: 500; }
+.menu button svg { flex: none; color: var(--accent); }
+.menu button.danger { color: var(--danger); }
+.menu button:disabled { opacity: 0.45; cursor: default; }
+.menu button:disabled:hover { background: none; }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .menu { animation: none; } }
+
+.seg { display: flex; padding: 2px; border-radius: 999px; background: var(--hover); }
+.seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: none; font: inherit; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.seg button.on { background: var(--surface); color: var(--text); font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+
+/* Progress line: <div class="progress" class:on={busy}>, placed at the top of a position:relative box (workspace sheet, dialogs).
+   Fades in after 150ms, so quick work doesn't flash. */
+.progress { position: absolute; top: 0; left: 0; right: 0; z-index: 40; height: 2px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 0.2s; }
+.progress.on { opacity: 1; transition-delay: 0.15s; }
+.progress::before { content: ''; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--accent) 30%, var(--accent) 70%, transparent); }
+.progress.on::before { animation: sweep 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+@keyframes sweep { to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .progress::before { left: 0; width: 100%; background: var(--accent); }
+  .progress.on::before { animation: none; }
+}
+
+/* Brand panel (Welcome's left half): a soft light panel, or deep navy in dark.
+   The app icon's amber is the only accent either way. --h-* colour the text on it. */
+.brand-panel {
+  --h-text: var(--text); --h-soft: var(--text-2); --h-faint: var(--text-3); --h-chip: var(--surface); --h-glow: rgba(245, 165, 36, 0.16);
+  background: radial-gradient(120% 70% at 50% 30%, var(--surface) 0%, var(--sunken) 70%); color: var(--h-text);
+  border-right: 1px solid var(--border-soft);
+}
+[data-theme='dark'] .brand-panel {
+  --h-text: #fff; --h-soft: rgba(232, 236, 246, 0.78); --h-faint: rgba(232, 236, 246, 0.5); --h-chip: rgba(255, 255, 255, 0.92); --h-glow: rgba(245, 165, 36, 0.22);
+  background: radial-gradient(120% 70% at 50% 30%, #1f2d52 0%, #16213e 45%, #0e1630 100%); border-right-color: transparent;
+}
