@@ -1,0 +1,235 @@
+<script lang="ts">
+  // The workspace: a full-width toolbar (traffic lights, connection / database / new query, the path bar, lock / refresh /
+  // history / theme) over two panels:
+  // the sidebar (find + objects), the sheet (tabs, then the active pane) and, when open, the history panel.
+  // The path bar says where you are: type › TLS › name › database (tags at the right end), tinted with the connection's first tag colour
+  // (PROD reads red at a glance); it opens the connection details. Connection, database and new query are icons on
+  // the left; the schema is picked in the sidebar footer. The window has no title bar
+  // (core/tauri.conf.json: titleBarStyle Overlay), so the toolbar's empty space and the gaps drag the window.
+  // Its state and actions live in lib/workspace.svelte.ts (`ws`); the components in components/workspace/ read it directly.
+  import { isMac, keys, mod } from '../lib/platform';
+  import type { Conn } from '../lib/api';
+  import { tagColor } from '../lib/kinds';
+  import { RO, ws } from '../lib/workspace.svelte';
+  import Badge from '../components/shared/Badge.svelte';
+  import ThemeToggle from '../components/shared/ThemeToggle.svelte';
+  import Icon from '../components/icons/Icon.svelte';
+  import ConnectionsDialog from '../components/workspace/ConnectionsDialog.svelte';
+  import DatabaseDialog from '../components/workspace/DatabaseDialog.svelte';
+  import DropDialog from '../components/workspace/DropDialog.svelte';
+  import EmptyState from '../components/workspace/EmptyState.svelte';
+  import HistoryPanel from '../components/workspace/HistoryPanel.svelte';
+  import InfoDialog from '../components/workspace/InfoDialog.svelte';
+  import LockSwitch from '../components/workspace/LockSwitch.svelte';
+  import NewTableDialog from '../components/workspace/NewTableDialog.svelte';
+  import QueryEditor from '../components/workspace/QueryEditor.svelte';
+  import Sidebar from '../components/workspace/Sidebar.svelte';
+  import TablePane from '../components/workspace/TablePane.svelte';
+  import TabBar from '../components/workspace/TabBar.svelte';
+
+  let { conn, all, openIds, onopen, onclose, onnew, onhome }: {
+    conn: Conn;
+    all: Conn[]; // every saved connection, for the Connections dialog
+    openIds: string[]; // the open ones (this one included)
+    onopen: (id: string) => Promise<void>; // opens / switches to a connection (remounts this page); throws on failure
+    onclose: (id: string) => Promise<void>; // disconnects one
+    onnew: () => void;
+    onhome: () => void; // the home screen; App disconnects every open connection
+  } = $props();
+
+  // svelte-ignore state_referenced_locally
+  ws.open(conn); // App remounts this page for each connection
+
+  const tint = $derived(conn.tags.length ? tagColor(conn.tags[0]) : 'var(--text-3)');
+  const sqlite = $derived(conn.driver === 'sqlite');
+  // Path bar parts: type (with version) › TLS › name › database. Unknown ones are left out; the tags sit at the right end.
+  const tls = $derived(
+    sqlite ? 'Local file'
+      : ws.info?.tls && ws.info.tls !== 'off' ? ws.info.tls
+      : conn.driver === 'mongodb' && conn.srv ? 'TLS'
+      : null,
+  );
+  const db = $derived(sqlite ? (conn.database.split('/').pop() ?? conn.database) : ws.dbName);
+  const parts = $derived(
+    [
+      `${conn.kind || conn.driver}${ws.info?.version ? ` ${ws.info.version.split(' ')[0]}` : ''}`,
+      tls,
+      conn.name,
+      db,
+    ].filter((p): p is string => !!p),
+  );
+  const address = $derived([...parts, ...conn.tags].join(', '));
+
+  let sideHidden = $state(localStorage.getItem('querydb.sidebar') === 'hidden');
+  $effect(() => localStorage.setItem('querydb.sidebar', sideHidden ? 'hidden' : 'shown'));
+  $effect(() => localStorage.setItem('querydb.history', ws.histOpen ? 'open' : 'closed'));
+  let connsOpen = $state(false); // the Connections dialog
+
+  // Toolbar shortcuts: the tooltips show them. ⇧ variants are matched first; dialogs keep their keys to themselves.
+  const shortcuts: Record<string, () => void> = {
+    k: () => { sideHidden = false; ws.findTick++; }, // find a table
+    '\\': () => (sideHidden = !sideHidden),
+    t: () => ws.newQuery(),
+    p: () => (connsOpen = true),
+    d: () => ws.dbs.all.length && (ws.pickingDb = true),
+    i: () => (ws.showInfo = true),
+    r: () => ws.refresh(),
+    y: () => (ws.histOpen = !ws.histOpen),
+    '⇧h': () => onhome(),
+    '⇧l': () => ws.toggleLock(),
+    '⇧n': () => !ws.readOnly && (ws.creating = true),
+  };
+  function onkeydown(e: KeyboardEvent) {
+    if (!mod(e) || e.altKey || (isMac && e.ctrlKey) || document.querySelector('dialog[open]')) return;
+    const f = shortcuts[(e.shiftKey ? '⇧' : '') + e.key.toLowerCase()];
+    if (f) { e.preventDefault(); f(); }
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="ws" data-tauri-drag-region>
+  <header class="top" data-tauri-drag-region>
+    <div class="group">
+      <button class="ghost" aria-pressed={!sideHidden} onclick={() => (sideHidden = !sideHidden)} aria-label="Sidebar" data-tip-pos="start" data-tip={keys(`${sideHidden ? 'Show' : 'Hide'} sidebar  ⌘\\`)}><Icon name="sidebar" size={16} /></button>
+      <button class="ghost" onclick={onhome} aria-label="Home" data-tip={keys('Home  ⇧⌘H')}><Icon name="home" size={16} /></button>
+      <button class="ghost" class:on={connsOpen} aria-haspopup="dialog" aria-label="Connections" data-tip={keys('Connections  ⌘P')} onclick={() => (connsOpen = true)}><Icon name="plug" size={16} /></button>
+    </div>
+    <div class="group">
+      <LockSwitch />
+      <button class="ghost" disabled={!ws.dbs.all.length} onclick={() => (ws.pickingDb = true)} aria-label="Open database" data-tip={ws.dbs.all.length ? keys('Open database  ⌘D') : 'No other databases'}><Icon name="database" size={16} /></button>
+      <button class="ghost" onclick={ws.newQuery} aria-label="New query" data-tip={keys('New query  ⌘T')}><Icon name="queryAdd" size={16} /></button>
+    </div>
+
+    <!-- Where you are: type › TLS › name › database, then the tags at the right. Click for the connection details. -->
+    <button class="path" style:--t={tint} onclick={() => (ws.showInfo = true)} aria-label="{address}. Connection details" data-tip={keys('Connection details  ⌘I')}>
+      <span class="progress" class:on={ws.pending > 0} role="progressbar" aria-label="Loading" aria-hidden={ws.pending === 0}></span>
+      <Badge kind={conn.kind} />
+      {#if ws.status}
+        <span class="status" role="status">{ws.status}</span>
+      {:else}
+        {#each parts as p, i (i)}
+          {#if i}<i aria-hidden="true">›</i>{/if}
+          <span class:strong={!!db && i === parts.length - 1}>{p}</span>
+        {/each}
+      {/if}
+      {#each conn.tags as t, i (t)}<b class="tag" class:first={i === 0} style:--t={tagColor(t)}>{t}</b>{/each}
+      <span class="info" class:first={!conn.tags.length} aria-hidden="true"><Icon name="info" size={15} /></span>
+    </button>
+
+    <div class="group">
+      <button class="ghost" disabled={ws.readOnly} onclick={() => (ws.creating = true)} aria-label="New {ws.noun}" data-tip={ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
+      <button class="ghost" onclick={ws.refresh} aria-label="Refresh" aria-busy={ws.pending > 0} data-tip={keys('Refresh tables and data  ⌘R')} data-tip-pos="end"><Icon name="refresh" size={16} class={ws.pending > 0 ? 'spin' : ''} /></button>
+      <button class="ghost" class:on={ws.histOpen} aria-expanded={ws.histOpen} aria-controls="hist-panel" aria-label="Query history" data-tip={keys('Query history  ⌘Y')} data-tip-pos="end"
+        onclick={() => (ws.histOpen = !ws.histOpen)}><Icon name="history" size={16} /></button>
+    </div>
+    <div class="group">
+      <ThemeToggle compact />
+    </div>
+  </header>
+
+  <div class="body">
+    {#if !sideHidden}<aside class="side"><Sidebar /></aside>{/if}
+
+    <main class="sheet">
+      {#if ws.tabs.length}<header class="bar"><TabBar /></header>{/if}
+      <div class="stage">
+        {#if ws.curT}
+          {#key ws.curT.id}<TablePane />{/key}
+        {:else if ws.cur}
+          {#key ws.cur.id}<QueryEditor />{/key}
+        {:else}
+          <EmptyState />
+        {/if}
+      </div>
+    </main>
+    {#if ws.histOpen}<HistoryPanel />{/if}
+  </div>
+</div>
+
+{#if ws.showInfo}<InfoDialog />{/if}
+{#if connsOpen}
+  <ConnectionsDialog {all} {openIds} {onopen} ondisconnect={onclose} {onnew} onclose={() => (connsOpen = false)} />
+{/if}
+{#if ws.pickingDb}<DatabaseDialog onclose={() => (ws.pickingDb = false)} />{/if}
+
+{#if ws.creating}
+  <NewTableDialog driver={conn.driver} onclose={() => (ws.creating = false)} oncreated={ws.created} />
+{/if}
+
+{#if ws.dropping}
+  {@const d = ws.dropping}
+  <DropDialog driver={conn.driver} kind={d.kind} name={d.name} onclose={() => (ws.dropping = null)} ondone={() => ws.dropped(d.name)} />
+{/if}
+
+<style>
+  /* Toolbar 52px: 8px top inset, then a 44px row centred on y=30, the traffic lights' centre
+     (trafficLightPosition in tauri.conf.json; tuned by eye). 96px on the left clears the lights with room to spare. */
+  .ws { --gap: 8px; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--sunken); }
+  /* z-index: its tooltips and menus draw over the panels below (WebKit can lift the clipped, scrolling sidebar above them otherwise). */
+  :global(html[data-os='other']) .top { padding-left: 10px; } /* native title bar: no traffic lights to clear */
+  .top { position: relative; z-index: 10; flex: none; display: flex; align-items: center; gap: 8px; height: 52px; padding: var(--gap) 10px 0 96px; }
+
+  /* Icon groups: white pills on the window surface. */
+  /* Every pill in the toolbar (icon groups and the path bar) is exactly --bar tall. */
+  .top { --bar: 34px; --edge: color-mix(in srgb, var(--text-3) 28%, var(--border)); } /* one border strength for all pills, so they read the same height */
+  .group { flex: none; display: flex; align-items: center; gap: 1px; height: var(--bar); padding: 2px; border: 1px solid var(--edge); border-radius: 999px; background: var(--surface); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03); }
+  /* Pills: sidebar, connection | lock, database, new query | new table, refresh, history | theme. */
+  .ghost { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text-2); cursor: pointer; }
+  .ghost:hover, .ghost.on { background: var(--hover); color: var(--text); }
+
+  .ghost:disabled { opacity: 0.35; cursor: default; }
+  .ghost:disabled:hover { background: none; color: var(--text-2); }
+
+  /* Path bar: tinted with the connection's tag colour (--t). */
+  .path {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; height: var(--bar); padding: 0 6px;
+    border: 1px solid color-mix(in srgb, var(--t) 22%, var(--edge)); border-radius: 999px;
+    background: color-mix(in srgb, var(--t) 8%, var(--surface)); color: var(--text-2); cursor: pointer;
+    font: 12.5px "SF Mono", ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; position: relative;
+  }
+  /* Loading: the whole bar fills, Safari-style: a soft accent band sweeps through it behind the text,
+     clipped by its rounded ends. Same timing as the shared .progress (app.css): fades in after 150ms. */
+  .path .progress { inset: 0; z-index: 0; height: auto; }
+  .path .progress::before {
+    left: -60%; width: 60%; border-radius: 0;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 34%, transparent) 40%, color-mix(in srgb, var(--accent) 34%, transparent) 60%, transparent);
+  }
+  .path .progress.on::before { animation-duration: 1.4s; }
+  .path > :not(.progress) { position: relative; z-index: 1; } /* text and logo stay above the fill */
+  @media (prefers-reduced-motion: reduce) {
+    .path .progress::before { left: 0; width: 100%; background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  }
+  .path:hover { background: color-mix(in srgb, var(--t) 12%, var(--surface)); }
+  .path :global(.badge) { width: 22px; height: 22px; border-radius: 999px; font-size: 8.5px; }
+  .path i { flex: none; font-style: normal; font-size: 15px; font-weight: 600; line-height: 1; color: color-mix(in srgb, var(--t) 45%, var(--text-2)); }
+  .path span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .path span:not(.strong) { flex: none; }
+  .path .strong { color: var(--text); font-weight: 700; }
+  .path .status { font-style: italic; }
+  .path .tag { flex: none; padding: 2px 8px; font-family: -apple-system, system-ui, sans-serif; }
+  .path .tag.first, .path .info.first { margin-left: auto; }
+  .path .info { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-right: 2px; border-radius: 999px; color: var(--text-3); }
+  .path:hover .info { color: var(--text); background: color-mix(in srgb, var(--t) 14%, transparent); }
+
+
+  /* Body: sidebar + sheet, 8px apart. */
+  .body { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: var(--gap); }
+  .side {
+    --panel: var(--surface); /* Sidebar's sticky headings paint this too */
+    flex: 0 0 288px; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; /* only its list scrolls */
+    border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  }
+  .sheet {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+    border: 1px solid var(--border); border-radius: 18px; background: var(--surface);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -12px rgba(0, 0, 0, 0.08);
+  }
+  /* Tab bar: sunken, with its bottom line painted as a background so the active tab (a child) covers it and joins the stage. */
+  .bar {
+    flex: none; display: flex; align-items: stretch; height: 38px; padding: 0 6px 0 0;
+    background: linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat, var(--sunken);
+  }
+  .stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  @media (max-width: 1100px) { .side { flex-basis: 244px; } }
+</style>
