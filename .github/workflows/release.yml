@@ -38,3 +38,4 @@ jobs:
           releaseName: QueryDB ${{ github.ref_name }}
           releaseBody: See the commits since the previous tag for changes.
           releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
