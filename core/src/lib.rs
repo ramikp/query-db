@@ -306,7 +306,7 @@ async fn server_info(state: State<'_, Active>) -> R<ServerInfo> {
 #[cfg(target_os = "macos")]
 #[tauri::command]
 async fn fit_window(window: tauri::WebviewWindow, w: f64, h: f64, fill: bool) -> R<()> {
-    use objc2_app_kit::NSWindow;
+    use objc2_app_kit::{NSWindow, NSWindowButton};
     use objc2_foundation::{NSPoint, NSRect, NSSize};
     let ptr = window.ns_window().map_err(|e| e.to_string())? as usize;
     let (done, finished) = std::sync::mpsc::channel::<()>();
@@ -326,6 +326,12 @@ async fn fit_window(window: tauri::WebviewWindow, w: f64, h: f64, fill: bool) ->
                     NSSize::new(w, h),
                 )
             };
+            // Home (small) shows only the close button; the full-screen pages get minimize and zoom back.
+            for b in [NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+                if let Some(btn) = win.standardWindowButton(b) {
+                    btn.setHidden(!fill);
+                }
+            }
             win.setFrame_display_animate(frame, true, true);
         })
         .map_err(|e| e.to_string())?;
@@ -338,6 +344,8 @@ async fn fit_window(window: tauri::WebviewWindow, w: f64, h: f64, fill: bool) ->
 #[tauri::command]
 fn fit_window(window: tauri::WebviewWindow, w: f64, h: f64, fill: bool) -> R<()> {
     let e = |e: tauri::Error| e.to_string();
+    window.set_minimizable(fill).map_err(e)?;
+    window.set_maximizable(fill).map_err(e)?;
     if fill {
         return window.maximize().map_err(e);
     }
