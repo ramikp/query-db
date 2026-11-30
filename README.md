@@ -1,37 +1,60 @@
 # QueryDB
 
-A fast, native macOS database client for **PostgreSQL**, **MySQL**, **SQLite** and **MongoDB**, plus anything that speaks their protocols (MariaDB, CockroachDB, YugabyteDB, Supabase, Neon, Amazon Aurora, Google Cloud SQL, TiDB, PlanetScale, MongoDB Atlas).
+A fast, native, open-source database client for **macOS**, **Windows** and **Linux**. It connects to **PostgreSQL**, **MySQL**, **MariaDB**, **SQLite** and **MongoDB**, plus services that speak their protocols: Supabase, Neon, CockroachDB, YugabyteDB, Amazon Aurora, Google Cloud SQL, TiDB, PlanetScale and MongoDB Atlas.
 
-- **Native and small.** A Tauri 2 app (~10 MB) on the system WebKit, with no Electron.
-- **Never freezes.** Every database call runs asynchronously on Tokio, so the window stays responsive during slow queries.
-- **Secure by default.** Passwords live in the macOS Keychain, never in plain files. Database values are always rendered as text, so they can't inject HTML.
-- **Modern frontend.** Svelte 5 + TypeScript, built with Vite and Bun.
-- **Light and dark.** A System / Light / Dark toggle on every page (remembered; *System* follows macOS). Every colour is a CSS variable in `ui/app.css`.
+- **Native and small.** A Tauri 2 app on the operating system's own webview, with no Electron.
+- **Never freezes.** Every database call runs asynchronously, so the window stays responsive during slow queries.
+- **Secure by default.** Passwords live in your operating system's credential store, never in plain files. Database values are always shown as text.
+- **Light and dark.** System, Light or Dark.
 
-## Pages
+## Download
 
-| Page | What it does |
+Get the latest build from the [Releases page](https://github.com/ramikp/query-db/releases):
+
+| System | File |
 |---|---|
-| **Welcome (home)** | Shown on every launch. A connection bar that reads a pasted URL live (database, host, port, user, database; Supabase / Neon / Atlas … detected from the host) and opens the form pre-filled; **Set up manually** (⌘N); **Open file** (⌘O, native picker for SQLite files); **Recent**: the last three connections opened, with environment colour and time, and **View all** for the full list. |
-| **Connections** | Saved connections as a list (logo, name, address, environment); click to connect, edit on hover. Environment filter (only environments in use), search. |
-| **New connection** | **Choose a database:** 41 databases in five categories with search and category filters; the 13 QueryDB can connect to today are selectable, the rest are marked *Coming soon*. Picking one opens the **connection dialog** over the page. |
-| **Connection dialog** | Modal used for new connections (over the picker), editing (over the list) and pasted URLs (over Welcome): name, environment, host + port, user, password, database (a file path for SQLite, an Atlas option for MongoDB); **Test**, **Save** (to the list), **Connect**, and **Delete** when editing. Esc or clicking outside closes it. |
-| **Workspace** | Sidebar with the connection, table search, *SQL query* and tables / views / functions; data grid with infinite scroll (200 rows/page); structure view; SQL editor (`⌘ Enter` runs the selection or everything). |
+| macOS 12 or later (Apple Silicon and Intel) | `.dmg` |
+| Windows | `.msi` |
+| Linux | `.deb` or `.AppImage` |
 
-## Developer docs
+The builds aren't code-signed yet, so macOS and Windows warn on first launch. The [install guide](docs/install.md) shows how to open the app.
 
-- **Using QueryDB:** [user guide](https://ramikp.github.io/query-db/) ([`docs/`](docs/))
-- **Building and contributing:** [developer docs](docs/developer/README.md): PRD, architecture, design, rules, decisions, security, operations, memory
+## Features
+
+- **Connections:** paste a connection string or fill in the form, test it, tag it (`LOCAL`, `PROD`, your own) and keep several open at once.
+- **Browsing:** tables, views, functions and collections, with search, tabs, and schema and database switching.
+- **Tables:** data with infinite scroll, structure and indexes.
+- **Changes:** add rows, columns and indexes, create tables and databases, drop with confirmation. Each shows the statement before it runs.
+- **Queries:** editor with syntax highlighting, row limit, CSV export, history and saved queries.
+- **Read-only mode:** per connection, with production clearly marked.
+
+See the [user guide](https://ramikp.github.io/query-db/).
+
+## Build from source
+
+You need [Bun](https://bun.sh), [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system.
 
 ```sh
 bun install
-bun tauri dev
+bun tauri dev     # run the app
+bun run check     # type-check the frontend
+bun run test      # frontend tests
 ```
+
+More in the [developer docs](docs/developer/README.md).
 
 ## Roadmap
 
-- Edit cells in the grid with a "Commit changes" review step
+- Edit cells in the grid, with a review step before committing
 - SSH tunnels and custom SSL/TLS certificates
-- Native file picker for SQLite; CSV / JSON export
-- More engines (SQL Server, ClickHouse, MongoDB, Redis, …)
-- Windows and Linux builds
+- CSV / JSON export from table views
+- More engines (SQL Server, ClickHouse, Redis, …)
+- Code signing, notarization and auto-update
+
+## Code signing policy
+
+[Code signing policy](docs/code-signing.md) (draft: releases are not signed yet)
+
+## License
+
+[Apache License 2.0](LICENSE)
