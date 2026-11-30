@@ -2,7 +2,7 @@
 
 Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.1.0] - Unreleased
+## [1.1.0] - 2026-11-30
 
 ### Added
 
@@ -34,5 +34,5 @@ First stable release.
 - Read-only mode, and light, dark and system themes.
 - Builds for macOS, Windows and Linux.
 
-[1.1.0]: https://github.com/ramikp/query-db/compare/v1.0.0...development
+[1.1.0]: https://github.com/ramikp/query-db/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ramikp/query-db/releases/tag/v1.0.0
