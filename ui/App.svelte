@@ -21,7 +21,7 @@
   let dialog = $state<{ conn: Conn | null; kind?: string; prefill?: Prefill } | null>(null);
   let pickFrom = $state<Screen>('home'); // where the picker's Back goes
   let active = $state<Conn | null>(null);
-  let openIds = $state<string[]>([]); // connections lib.rs holds open, in the order they were opened
+  let openIds = $state<string[]>([]); // connections the core holds open, in the order they were opened
 
   // Requests in flight (connection list, connecting, saving a file's connection): the progress line at the top of the window.
   let pending = $state(0);
@@ -140,12 +140,12 @@
   // Window size: home is small and remembers the size you leave it at (localStorage); every other page
   // (connections, new connection, workspace) fills the screen (maximized, not macOS full screen).
   type Shape = 'small' | 'max';
-  type Saved = { w: number; h: number; max: boolean };
+  type Saved = { w: number; h: number };
   const SHAPES: Record<Shape, { min: [number, number]; size: Saved }> = {
-    small: { min: [760, 500], size: { w: 900, h: 580, max: false } },
-    max: { min: [900, 600], size: { w: 1440, h: 860, max: true } },
+    small: { min: [760, 500], size: { w: 900, h: 580 } },
+    max: { min: [900, 600], size: { w: 1440, h: 860 } },
   };
-  const winKey = (s: Shape) => `querydb.win3.${s}`; // renamed when the home layout changed size
+  const winKey = (s: Shape) => `querydb.win4.${s}`; // renamed to drop home sizes saved maximized
   const want = $derived<Shape>(screen === 'home' ? 'small' : 'max'); // every page but home fills the screen, like the workspace
   let shape: Shape | null = null; // last size asked for; null: apply the saved home size at launch too
   let settled = $state<Shape | null>(null); // last size the window finished animating to
@@ -163,13 +163,13 @@
       if (left && left !== 'max') {
         const [max, size, scale] = await Promise.all([w.isMaximized(), w.innerSize(), w.scaleFactor()]);
         const l = size.toLogical(scale);
-        localStorage.setItem(winKey(left), JSON.stringify({ w: Math.round(l.width), h: Math.round(l.height), max }));
+        if (!max) localStorage.setItem(winKey(left), JSON.stringify({ w: Math.round(l.width), h: Math.round(l.height) }));
       }
       const { min, size: dflt } = SHAPES[to];
       let s = dflt;
       if (to !== 'max') try { s = { ...dflt, ...JSON.parse(localStorage.getItem(winKey(to)) ?? '{}') }; } catch {}
       const floor = () => w.setMinSize(new LogicalSize(...min));
-      const fit = () => api.fitWindow(Math.max(s.w, min[0]), Math.max(s.h, min[1]), s.max); // animated on macOS (lib.rs)
+      const fit = () => api.fitWindow(Math.max(s.w, min[0]), Math.max(s.h, min[1]), to === 'max'); // home never fills; animated on macOS (window.rs)
       // shrinking: lower the floor first (or the size is clamped to it); growing: raise it after (or the window jumps)
       if (to === 'small') { await floor(); await fit(); } else { await fit(); await floor(); }
     }).catch(() => {}).finally(() => (settled = to));

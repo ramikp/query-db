@@ -12,6 +12,8 @@ QueryDB connects to **PostgreSQL**, **MySQL**, **MariaDB**, **SQLite** and **Mon
 4. [Queries](queries.md): the query editor, row limits, CSV export, history and saved queries
 5. [Keyboard shortcuts](shortcuts.md)
 
+[Code signing policy](code-signing.md)
+
 ## For developers
 
 Building QueryDB or contributing? See the [developer docs](developer/README.md).
