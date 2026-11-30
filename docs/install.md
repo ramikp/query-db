@@ -13,14 +13,22 @@
 
 ## First launch
 
-Release builds aren't signed with an Apple Developer ID yet, so macOS blocks them the first time:
+Release builds aren't signed with an Apple Developer ID yet, so the first launch shows *"Apple could not verify “QueryDB” is free of malware…"*:
 
-1. In **Applications**, right-click (or Control-click) **QueryDB** and choose **Open**.
-2. Click **Open** in the warning dialog.
+1. Open **QueryDB** from **Applications**, then click **Done** (not **Move to Trash**).
+2. Open **System Settings → Privacy & Security**, scroll to the message about QueryDB and click **Open Anyway**.
+3. Confirm with **Open Anyway** and enter your password if asked.
 
 You only need to do this once. After that, QueryDB opens normally.
 
-If macOS still refuses, open **System Settings → Privacy & Security**, scroll to the message about QueryDB and click **Open Anyway**.
+On macOS 14 or earlier you can instead right-click (or Control-click) **QueryDB**, choose **Open**, then click **Open**.
+
+## Windows warnings
+
+The Windows installer isn't code-signed yet, so the browser and Windows warn about it. Download it only from the project's releases page.
+
+1. In Edge, when it says the file *isn't commonly downloaded*, open **…** next to the download, click **Keep**, then **Show more → Keep anyway**.
+2. Run the `.msi`. If *"Windows protected your PC"* appears, click **More info → Run anyway**.
 
 ## Light and dark mode
 

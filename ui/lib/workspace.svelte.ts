@@ -112,7 +112,7 @@ class Workspace {
   #queryNo = 0;
   #switching = false;
   // Each open connection's workspace (tabs, sidebar, database / schema, lock), kept while you're on another one.
-  // lib.rs keeps the connections themselves open; App.svelte closes them (and calls forget()).
+  // The core keeps the connections themselves open; App.svelte closes them (and calls forget()).
   #kept = new Map<string, ReturnType<Workspace['snapshot']>>();
 
   snapshot() {
@@ -131,7 +131,7 @@ class Workspace {
       const { queryNo, ...rest } = kept;
       Object.assign(this, { conn, ...panels, ...rest });
       this.#queryNo = queryNo;
-      this.#loadInfo(); // cheap, and picks up the lock state lib.rs has
+      this.#loadInfo(); // cheap, and picks up the lock state the core has
       if (!this.objs.length) this.loadObjects(); // its first load was cut off by switching away
       return;
     }
@@ -139,7 +139,7 @@ class Workspace {
     Object.assign(this, {
       conn, hist: new QueryHistory(conn.id), objs: [], objErr: '', filter: '', tabs: [], tab: null,
       dbs: { current: null, all: [] }, schemas: { current: null, all: [] }, info: null, ...panels,
-      readOnly: conn.tags.includes('PROD'), // lib.rs decides; same rule until server_info says
+      readOnly: conn.tags.includes('PROD'), // the core decides; same rule until server_info says
     });
     // first: one connection serves these in order, and the sidebar matters most
     // ponytail: a list we can't read (no rights, SQLite) just hides that switcher

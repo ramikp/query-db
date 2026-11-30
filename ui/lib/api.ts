@@ -1,4 +1,4 @@
-// Typed wrappers around the Rust commands in core/src/lib.rs.
+// Typed wrappers around the Rust commands in core/src/commands.rs and window.rs.
 import { invoke as tauriInvoke, type InvokeArgs } from '@tauri-apps/api/core';
 
 /** False in a plain browser (e.g. the Vite preview at localhost:1420): there is no Rust backend there. */

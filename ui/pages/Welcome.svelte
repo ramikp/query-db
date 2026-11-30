@@ -83,21 +83,20 @@
   }
 </script>
 
-<!-- Split: a brand panel on the left (who we are, what we connect to), the launcher on the right. -->
+<!-- Split: a centred brand panel on the left (who we are, what we connect to), the launcher on the right. -->
 <main class="welcome">
   <aside class="hero brand-panel" data-tauri-drag-region>
     <div class="hero-in">
-      <img src="/icon.png" width="72" height="72" alt="" />
+      <img src="/icon.png" width="104" height="104" alt="" />
       <h1>QueryDB {#if version}<span class="ver">{version}</span>{/if}</h1>
       <p>A fast, native database client. Browse tables, run queries and edit rows on all your servers.</p>
       <div class="works">
-        <span>Works with</span>
-        <ul class="dbs">
+        <ul class="dbs" aria-label="Works with">
           {#each SUPPORTED as k (k)}<li title={k}><Badge kind={k} /></li>{/each}
         </ul>
       </div>
     </div>
-    <p class="safe"><Icon name="lock" size={12} />Passwords stay in your {vault}.</p>
+    <p class="safe"><Icon name="lock" size={11} />Passwords stay in your {vault}.</p>
   </aside>
 
   <section class="side">
@@ -197,21 +196,20 @@
   }
 
   /* Colours come from .brand-panel (app.css), shared with the Connections page. */
-  /* Left-aligned, sitting a little above centre: a Mac about-box, not a landing page. */
-  .hero { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 56px 36px 14px 40px; }
-  .hero-in { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 24px; }
-  .hero img { display: block; margin-left: -6px; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.22)); }
-  h1 { display: flex; align-items: baseline; gap: 10px; margin: 16px 0 0; font-size: 30px; font-weight: 700; letter-spacing: -0.035em; color: var(--h-text); }
+  /* Centred, sitting a little above the middle: a Mac about-box, not a landing page. */
+  .hero { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 56px 32px 14px; text-align: center; }
+  .hero-in { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 24px; }
+  .hero img { display: block; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.22)); }
+  h1 { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 14px 0 0; font-size: 30px; font-weight: 700; letter-spacing: -0.035em; color: var(--h-text); }
   .ver { font-size: 12px; font-weight: 500; letter-spacing: 0; padding: 2px 7px; border-radius: 6px; background: var(--h-chip); color: var(--h-faint); box-shadow: 0 0 0 1px var(--border-soft); font-variant-numeric: tabular-nums; }
   :global([data-theme='dark']) .ver { background: rgba(255, 255, 255, 0.1); box-shadow: none; }
-  .hero p { max-width: 300px; margin: 10px 0 0; font-size: 14px; line-height: 1.55; color: var(--h-soft); }
+  .hero p { max-width: 270px; margin: 14px 0 0; font-size: 14px; line-height: 1.55; color: var(--h-soft); }
   .works { margin-top: 28px; }
-  .works span { font-size: 12px; font-weight: 500; color: var(--h-faint); }
-  .dbs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+  .dbs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; padding: 0; list-style: none; }
   .dbs li { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--h-chip); box-shadow: 0 0 0 1px var(--border-soft), 0 1px 2px rgba(0, 0, 0, 0.04); }
   .dbs :global(.badge) { width: 28px; height: 28px; border-radius: 7px; font-size: 9px; background: none !important; }
   :global([data-theme='dark']) .dbs :global(.badge svg) { fill: var(--t) !important; } /* brand colour on the white chip */
-  .safe { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; font-size: 11.5px; color: var(--h-faint); }
+  .hero .safe { display: flex; align-items: center; justify-content: center; max-width: none; gap: 6px; min-height: 32px; margin: 0; font-size: 10.5px; color: var(--h-faint); }
   footer .theme { margin-left: auto; display: flex; }
   :global(html[data-os='other']) .hero { padding-top: 32px; }
 

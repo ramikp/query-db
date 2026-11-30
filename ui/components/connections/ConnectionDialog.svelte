@@ -2,7 +2,7 @@
   import { vault } from '../../lib/platform';
   import Icon from '../icons/Icon.svelte';
   import { api, errMsg, type Conn } from '../../lib/api';
-  import { kindOf, parseUrl, tagColor, type Prefill } from '../../lib/kinds';
+  import { kindColor, kindOf, parseUrl, tagColor, type Prefill } from '../../lib/kinds';
   import { allTags } from '../../lib/tags.svelte';
   import NewTag from '../shared/NewTag.svelte';
   import Badge from '../shared/Badge.svelte';
@@ -116,9 +116,12 @@
 <dialog bind:this={dialog} onclose={onclose} onclick={(ev) => ev.target === dialog && dialog?.close()} aria-labelledby="dlg-title">
   <form class="panel" autocomplete="off" onsubmit={(ev) => { ev.preventDefault(); save(true); }}>
     <div class="progress" class:on={!!busy} role="progressbar" aria-label="Working" aria-hidden={!busy}></div>
-    <header>
+    <header style:--k={kindColor(k)}>
       <Badge kind={kind} />
-      <h2 id="dlg-title">{conn ? `Edit ${conn.name}` : `${kind} connection`}</h2>
+      <div class="title">
+        <h2 id="dlg-title">{conn ? `Edit ${conn.name}` : 'New connection'}</h2>
+        <p>{kind}</p>
+      </div>
       <button type="button" class="x" aria-label="Close" onclick={() => dialog?.close()}>
         <Icon name="close" size={16} />
       </button>
@@ -126,78 +129,83 @@
 
     <div class="body">
       {#if !conn}
-        <label class="field url">
-          <span>Connection URL <em>optional</em></span>
-          <input class="mono" bind:value={url} oninput={fromUrl} placeholder={lite ? '~/data/app.sqlite' : mongo ? 'mongodb+srv://user:pass@cluster0.mongodb.net/db' : 'postgres://user:pass@host:5432/db'} spellcheck="false" />
-          {#if urlNote}<small class:ok={urlNote.ok} class:err={!urlNote.ok}>{urlNote.text}</small>{:else}<small>Paste one to fill in the fields below, or type them yourself.</small>{/if}
-        </label>
-        <hr />
+        <div class="url">
+          <input class="mono" bind:value={url} oninput={fromUrl} aria-label="Connection string (optional)" spellcheck="false"
+            placeholder="Paste connection string: {lite ? '~/data/app.sqlite' : mongo ? 'mongodb+srv://user:pass@host/db' : 'postgres://user:pass@host:5432/db'}" />
+          {#if urlNote}<small class:ok={urlNote.ok} class:err={!urlNote.ok}>{urlNote.text}</small>{/if}
+        </div>
+        <div class="or">or fill in manually</div>
       {/if}
-      <label class="field">
-        <span>Name</span>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={name} placeholder="shop-dev" autofocus />
-      </label>
-      <div class="field">
-        <span id="env-label">Tags</span>
-        <div class="envs" role="group" aria-labelledby="env-label">
-          {#each allTags(tags) as e (e)}
-            <button type="button" aria-pressed={tags.includes(e)} class="tag" style:--t={tagColor(e)} class:on={tags.includes(e)} onclick={() => toggle(e)}>{e}</button>
-          {/each}
-          <NewTag oncreate={(t) => !tags.includes(t) && tags.push(t)} />
+
+      <div class="card">
+        <label class="row">
+          <span>Name</span>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input bind:value={name} placeholder="shop-dev" autofocus />
+        </label>
+        <div class="row">
+          <span id="env-label">Tags</span>
+          <div class="envs" role="group" aria-labelledby="env-label">
+            {#each allTags(tags) as e (e)}
+              <button type="button" aria-pressed={tags.includes(e)} class="tag" style:--t={tagColor(e)} class:on={tags.includes(e)} onclick={() => toggle(e)}>{e}</button>
+            {/each}
+            <NewTag oncreate={(t) => !tags.includes(t) && tags.push(t)} />
+          </div>
         </div>
       </div>
 
-      <hr />
-
       {#if lite}
-        <label class="field">
-          <span>File</span>
-          <input class="mono" bind:value={database} placeholder="~/Documents/app.sqlite" />
-          <small>An absolute path, or one starting with ~/</small>
-        </label>
+        <h3>Database file</h3>
+        <div class="card">
+          <label class="row">
+            <span>File</span>
+            <input class="mono" bind:value={database} placeholder="~/Documents/app.sqlite" />
+          </label>
+        </div>
+        <small>An absolute path, or one starting with ~/</small>
       {:else}
-        <div class="pair" class:solo={mongo && srv}>
-          <label class="field">
+        <h3>Server</h3>
+        <div class="card">
+          <label class="row">
             <span>Host</span>
             <input bind:value={host} placeholder={mongo && srv ? 'cluster0.ab1cd.mongodb.net' : 'localhost'} />
           </label>
           {#if !(mongo && srv)}
-            <label class="field">
+            <label class="row">
               <span>Port</span>
               <input bind:value={port} inputmode="numeric" placeholder={String(k.port ?? '')} />
             </label>
           {/if}
+          <label class="row">
+            <span>Database</span>
+            <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : 'optional'} />
+          </label>
+          {#if mongo}
+            <label class="row check"><span>SRV</span><input type="checkbox" bind:checked={srv} /> DNS seed list (mongodb+srv://), for Atlas</label>
+          {/if}
         </div>
-        {#if mongo}
-          <label class="check"><input type="checkbox" bind:checked={srv} /> Use DNS seed list (mongodb+srv://), for MongoDB Atlas</label>
-        {/if}
-        <div class="pair even">
-          <label class="field">
+
+        <h3>Sign in</h3>
+        <div class="card">
+          <label class="row">
             <span>User</span>
             <input bind:value={user} placeholder={k.user || 'user name'} />
           </label>
-          <label class="field">
+          <label class="row">
             <span>Password</span>
             <input type="password" bind:value={password} placeholder={conn ? 'Unchanged' : 'password'} />
-            <small>Stored in your {vault}.</small>
           </label>
         </div>
-        <label class="field">
-          <span>Database</span>
-          <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : 'database name (optional)'} />
-        </label>
+        <small class="vault"><Icon name="lock" size={11} />Stored in your {vault}.</small>
       {/if}
-
-      {#if status.text}<p class="status {status.cls} sel-text" role="status">{status.text}</p>{/if}
     </div>
 
     <footer>
       {#if conn}
         <button type="button" class="ghost danger" onclick={remove}>{deleteArmed ? 'Click again to delete' : 'Delete'}</button>
       {/if}
-      <span class="spacer"></span>
       <button type="button" class="ghost" disabled={!!busy} onclick={test}>{#if busy === 'test'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{/if}Test</button>
+      <p class="status {status.cls} sel-text" role="status">{status.text}</p>
       <button type="button" class="ghost" disabled={!!busy} onclick={() => save(false)}>{#if busy === 'save'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{/if}Save</button>
       <button type="submit" class="primary" disabled={!!busy}>{#if busy === 'connect'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{/if}Connect</button>
     </footer>
@@ -206,7 +214,7 @@
 
 <style>
   dialog {
-    width: min(520px, calc(100vw - 48px));
+    width: min(540px, calc(100vw - 48px));
     max-height: calc(100vh - 48px);
     padding: 0;
     overflow: hidden; /* clips the progress line to the corners */
@@ -220,45 +228,51 @@
   dialog::backdrop { background: rgba(10, 12, 20, 0.35); backdrop-filter: blur(2px); animation: fade 0.16s ease-out; }
   .panel { display: flex; flex-direction: column; max-height: calc(100vh - 50px); }
 
-  header { display: flex; align-items: center; gap: 12px; padding: 18px 18px 10px 20px; }
-  header :global(.badge) { width: 36px; height: 36px; border-radius: 10px; font-size: 12px; }
-  h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .x { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: 999px; background: none; color: var(--text-3); cursor: pointer; }
+  /* Header: washed with the database's brand colour (--k). */
+  header { display: flex; align-items: center; gap: 14px; padding: 20px 18px 16px 20px; background: linear-gradient(color-mix(in srgb, var(--k) 12%, transparent), transparent); }
+  header :global(.badge) { width: 46px; height: 46px; border-radius: 13px; font-size: 14px; }
+  .title { flex: 1; min-width: 0; }
+  h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-3); }
+  .x { align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: 999px; background: none; color: var(--text-3); cursor: pointer; }
   .x:hover { background: var(--hover); color: var(--text); }
 
-  .body { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding: 6px 20px 4px; }
-  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--text-2); }
-  .field small { font-size: 11.5px; color: var(--text-3); }
-  .field small.ok { color: var(--ok); }
-  .field small.err { color: var(--danger); }
-  .field em { font-style: normal; color: var(--text-3); font-weight: 400; margin-left: 4px; }
-  hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--border-soft); }
-  .pair { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 12px; align-items: start; }
-  .pair.even { grid-template-columns: 1fr 1fr; }
-  .pair.solo { grid-template-columns: minmax(0, 1fr); }
-  .check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
-  .check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+  .body { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding: 4px 20px 18px; }
+  h3 { margin: 10px 0 0 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  small { margin-left: 4px; font-size: 11.5px; color: var(--text-3); }
+  small.ok { color: var(--ok); }
+  small.err { color: var(--danger); }
+  .vault { display: flex; align-items: center; gap: 5px; }
 
-  input:not([type='checkbox']) {
-    height: 36px; width: 100%; padding: 0 11px;
-    border: 1px solid var(--border); border-radius: 999px;
-    background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
-  }
-  input.mono { font-size: 12.5px; }
+  .url { display: flex; flex-direction: column; gap: 6px; }
+  .or { display: flex; align-items: center; gap: 10px; margin: 4px 0; font-size: 11.5px; color: var(--text-3); }
+  .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+  .url input { height: 52px; width: 100%; padding: 0 14px; border: 1px dashed var(--border); border-radius: 12px; background: var(--sunken); color: var(--text); font-size: 12.5px; }
+  .url input:focus { outline: none; border: 1px solid var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+
+  /* Grouped rows, as in macOS System Settings: label on the left, a borderless field filling the rest. */
+  .card { flex: none; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 14px; font-size: 13px; }
+  .row + .row { border-top: 1px solid var(--border-soft); }
+  .row:focus-within { background: var(--row-hover); }
+  .row:focus-within > span { color: var(--accent); }
+  .row > span { flex: none; width: 76px; color: var(--text-2); }
+  .row input:not([type='checkbox']) { flex: 1; min-width: 0; height: 40px; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 13px; }
+  .row input.mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; }
   input::placeholder { color: var(--text-3); }
-  input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+  .check { color: var(--text-2); font-size: 12.5px; cursor: pointer; }
+  .check input { flex: none; width: 15px; height: 15px; margin: 0 -4px 0 0; accent-color: var(--accent); }
 
-  .envs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .envs { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; }
   .envs .tag { height: 20px; border: 0; font-family: inherit; cursor: pointer; opacity: 0.6; }
   .envs .tag:hover { opacity: 1; }
   .envs .tag.on { opacity: 1; box-shadow: 0 0 0 1.5px var(--t); }
 
-  .status { margin: 0; padding: 9px 11px; border-radius: 12px; font-size: 12.5px; color: var(--text-2); background: var(--sunken); white-space: pre-wrap; }
-  .status.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
-  .status.err { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
-
-  footer { display: flex; align-items: center; gap: 8px; padding: 16px 20px 18px; }
-  .spacer { flex: 1; }
+  footer { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border-soft); }
+  /* Test result, beside the buttons; long driver errors wrap and scroll. */
+  .status { flex: 1; min-width: 0; max-height: 72px; overflow-y: auto; margin: 0; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--danger); }
   .ghost, .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
   .ghost { border: 1px solid var(--border); background: var(--surface); color: var(--text); }
   .ghost:hover:not(:disabled) { border-color: var(--text-3); }
@@ -271,5 +285,4 @@
   @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
   @keyframes fade { from { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { dialog, dialog::backdrop { animation: none; } }
-  @media (max-width: 560px) { .pair.even { grid-template-columns: 1fr; } }
 </style>
