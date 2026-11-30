@@ -1,0 +1,240 @@
+//! SQL pools (and the MongoDB client) behind one type: connecting and running queries. Each database has its own file; schema.rs dispatches introspection.
+use crate::Conn;
+use futures_util::TryStreamExt;
+use serde::Serialize;
+use sqlx::{Column, Either, Row};
+
+pub mod mongo;
+mod mysql;
+mod postgres;
+mod schema;
+mod sqlite;
+
+// ponytail: one connection per database, so BEGIN/SET carry across runs like psql.
+// The cost: a long query makes sidebar clicks wait. Add a second pool for browsing if that hurts.
+#[derive(Clone)]
+pub enum Db {
+    Pg(sqlx::PgPool),
+    My(sqlx::MySqlPool),
+    Lite(sqlx::SqlitePool),
+    /// Client plus the database being browsed. See mongo.rs.
+    Mongo(mongodb::Client, String),
+}
+
+#[derive(Serialize, Default)]
+pub struct Grid {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    pub affected: u64,
+}
+
+pub(crate) fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+// raw_sql uses the text protocol (simple query on Postgres), so every value decodes as text
+// regardless of its column type. Bytes that are not UTF-8 are shown lossily.
+fn cell<R: Row>(row: &R, i: usize) -> Option<String>
+where
+    usize: sqlx::ColumnIndex<R>,
+    for<'r> Option<String>: sqlx::Decode<'r, R::Database>,
+    for<'r> Option<Vec<u8>>: sqlx::Decode<'r, R::Database>,
+{
+    match row.try_get_unchecked::<Option<String>, _>(i) {
+        Ok(v) => v,
+        Err(_) => row
+            .try_get_unchecked::<Option<Vec<u8>>, _>(i)
+            .ok()
+            .flatten()
+            .map(|b| String::from_utf8_lossy(&b).into_owned()),
+    }
+}
+
+// Runs one or more statements; keeps the last result set that returned rows, at most `$limit` of them,
+// and evaluates to (grid, rows in that result set). Rows past the limit are read but not kept, so later statements still run.
+// ponytail: an empty result set comes back without column names (the text protocol sends none).
+macro_rules! run {
+    ($pool:expr, $sql:expr, $limit:expr) => {{
+        let mut g = Grid::default();
+        let mut n = 0usize;
+        let mut fresh = false;
+        let mut s = sqlx::raw_sql($sql).fetch_many($pool);
+        while let Some(item) = s.try_next().await.map_err(err)? {
+            match item {
+                Either::Left(r) => {
+                    g.affected += r.rows_affected();
+                    fresh = true;
+                }
+                Either::Right(row) => {
+                    if fresh || g.columns.is_empty() {
+                        g.columns = row.columns().iter().map(|c| c.name().to_string()).collect();
+                        g.rows.clear();
+                        n = 0;
+                        fresh = false;
+                    }
+                    n += 1;
+                    if g.rows.len() < $limit {
+                        g.rows.push((0..row.len()).map(|i| cell(&row, i)).collect());
+                    }
+                }
+            }
+        }
+        (g, n)
+    }};
+}
+
+pub(crate) fn port(p: &str, default: u16) -> u16 {
+    p.trim().parse().unwrap_or(default)
+}
+
+/// How the open connection differs from the saved one: another database or schema, or read-only.
+#[derive(Clone, Default)]
+pub struct Opts {
+    pub database: Option<String>,
+    pub schema: Option<String>, // Postgres: first on the search path, so the sidebar and unqualified names use it
+    pub read_only: bool,        // enforced by the database where it can; MongoDB is checked in commands.rs
+}
+
+impl Db {
+    pub async fn connect(c: &Conn, pw: &str) -> Result<Db, String> {
+        Self::connect_in(c, pw, &Opts::default()).await
+    }
+
+    pub async fn connect_in(c: &Conn, pw: &str, opts: &Opts) -> Result<Db, String> {
+        let database = opts.database.as_deref().unwrap_or(&c.database);
+        Ok(match c.driver.as_str() {
+            "postgres" => Db::Pg(postgres::connect(c, pw, database, opts).await?),
+            "mysql" => Db::My(mysql::connect(c, pw, database, opts).await?),
+            "sqlite" => Db::Lite(sqlite::connect(database, opts).await?),
+            "mongodb" => {
+                let (client, db) = mongo::connect(c, pw).await?;
+                Db::Mongo(client, db)
+            }
+            d => return Err(format!("Unsupported driver: {d}")),
+        })
+    }
+
+    pub async fn close(&self) {
+        match self {
+            Db::Pg(p) => p.close().await,
+            Db::My(p) => p.close().await,
+            Db::Lite(p) => p.close().await,
+            Db::Mongo(c, _) => c.clone().shutdown().await,
+        }
+    }
+
+    pub async fn query(&self, sql: &str) -> Result<Grid, String> {
+        Ok(self.query_limited(sql, usize::MAX).await?.0)
+    }
+
+    /// Like `query`, keeping at most `limit` rows; also returns how many rows the result had.
+    pub async fn query_limited(&self, sql: &str, limit: usize) -> Result<(Grid, usize), String> {
+        Ok(match self {
+            Db::Pg(p) => run!(p, sql, limit),
+            Db::My(p) => run!(p, sql, limit),
+            Db::Lite(p) => run!(p, sql, limit),
+            Db::Mongo(c, db) => {
+                // ponytail: Mongo returns the whole first batch; trim it here
+                let mut g = mongo::command(c, db, sql).await?;
+                let n = g.rows.len();
+                g.rows.truncate(limit);
+                (g, n)
+            }
+        })
+    }
+
+    /// A page of rows (or documents). The total count comes with the first page only (offset 0):
+    /// later pages keep it, so scrolling doesn't re-count the table each time.
+    pub async fn page(&self, table: &str, limit: u32, offset: u32) -> Result<(Grid, Option<String>), String> {
+        if let Db::Mongo(c, db) = self {
+            return mongo::page(c, db, table, limit, offset).await;
+        }
+        let t = self.ident(table);
+        let grid = self.query(&format!("SELECT * FROM {t} LIMIT {limit} OFFSET {offset}")).await?;
+        let total = if offset == 0 { self.scalar(&format!("SELECT COUNT(*) FROM {t}")).await } else { None };
+        Ok((grid, total))
+    }
+
+    /// Checks the connection works. MongoDB already pinged in connect.
+    pub async fn ping(&self) -> Result<(), String> {
+        match self {
+            Db::Mongo(..) => Ok(()),
+            _ => self.query("SELECT 1").await.map(|_| ()),
+        }
+    }
+
+    pub fn ident(&self, name: &str) -> String {
+        match self {
+            Db::My(_) => format!("`{}`", name.replace('`', "``")),
+            _ => format!("\"{}\"", name.replace('"', "\"\"")),
+        }
+    }
+
+    async fn scalar(&self, sql: &str) -> Option<String> {
+        self.query(sql).await.ok()?.rows.into_iter().next()?.into_iter().next()?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn conn(driver: &str, database: String) -> Conn {
+        Conn { id: "t".into(), name: "t".into(), driver: driver.into(), kind: String::new(), tags: vec!["LOCAL".into()],
+            host: "localhost".into(), port: String::new(), user: std::env::var("QUERYDB_PG_USER").unwrap_or_default(), database, srv: false, last_used: None }
+    }
+
+    #[tokio::test]
+    async fn sqlite_roundtrip() {
+        let path = std::env::temp_dir().join(format!("querydb-test-{}.sqlite", std::process::id()));
+        std::fs::File::create(&path).unwrap();
+        let db = Db::connect(&conn("sqlite", path.display().to_string()), "").await.unwrap();
+        db.query("CREATE TABLE \"we\"\"ird\" (id INTEGER PRIMARY KEY, n REAL, s TEXT NOT NULL, b BLOB); \
+                  INSERT INTO \"we\"\"ird\" VALUES (1, 2.5, 'hi', NULL), (2, NULL, 'yo', x'00ff')").await.unwrap();
+        // multi-statement: the last result set wins
+        let g = db.query(&format!("SELECT 1 AS x; SELECT * FROM {} ORDER BY id", db.ident("we\"ird"))).await.unwrap();
+        assert_eq!(g.columns, ["id", "n", "s", "b"]);
+        assert_eq!(g.rows[0], [Some("1".into()), Some("2.5".into()), Some("hi".into()), None]);
+        assert_eq!(g.rows[1][1], None);
+        assert!(g.rows[1][3].is_some()); // non-UTF-8 blob decodes lossily instead of failing
+        assert_eq!(db.query("UPDATE \"we\"\"ird\" SET s = 'z'").await.unwrap().affected, 2);
+        let (g, n) = db.query_limited("SELECT s FROM \"we\"\"ird\"", 1).await.unwrap();
+        assert_eq!((g.rows.len(), n), (1, 2));
+        let o = db.objects().await.unwrap();
+        assert_eq!(o.rows, [[Some("we\"ird".into()), Some("table".into())]]);
+        db.query("CREATE INDEX ix_s ON \"we\"\"ird\"(s)").await.unwrap();
+        let ix = db.indexes("we\"ird").await.unwrap();
+        assert_eq!(ix.rows, [[Some("ix_s".into()), Some("s".into()), Some("NO".into())]]);
+        let [version, size, uptime, tls] = db.info().await;
+        assert!(version.is_some() && size.is_some() && uptime.is_none() && tls.is_none());
+        let ro = Db::connect_in(&conn("sqlite", path.display().to_string()), "", &Opts { read_only: true, ..Opts::default() }).await.unwrap();
+        assert!(ro.query("SELECT count(*) FROM \"we\"\"ird\"").await.is_ok());
+        assert!(ro.query("DELETE FROM \"we\"\"ird\"").await.is_err(), "read-only must refuse writes");
+        ro.close().await;
+        let s = db.structure("we\"ird").await.unwrap();
+        assert_eq!(s.rows[0][4].as_deref(), Some("PRIMARY KEY"));
+        assert_eq!(s.rows[2][2].as_deref(), Some("NO"));
+        db.close().await;
+        std::fs::remove_file(path).ok();
+    }
+
+    // Read-only; runs only when QUERYDB_PG_USER is set, against localhost:5432.
+    #[tokio::test]
+    async fn postgres_text_decode() {
+        if std::env::var("QUERYDB_PG_USER").is_err() {
+            return;
+        }
+        let db = Db::connect(&conn("postgres", String::new()), "").await.unwrap();
+        let g = db.query("SELECT 42::int4 AS i, 12.50::numeric AS n, '2026-11-26 10:00+00'::timestamptz AS t, \
+            '6f1c0b3e-2a7d-4c4e-9d1a-2b8f3c4d5e6f'::uuid AS u, '{\"a\":1}'::jsonb AS j, true AS b, NULL::text AS z, \
+            ARRAY[1,2] AS arr, '\\x00ff'::bytea AS by").await.unwrap();
+        assert_eq!(g.rows[0][0].as_deref(), Some("42"));
+        assert_eq!(g.rows[0][1].as_deref(), Some("12.50"));
+        assert_eq!(g.rows[0][3].as_deref(), Some("6f1c0b3e-2a7d-4c4e-9d1a-2b8f3c4d5e6f"));
+        assert_eq!(g.rows[0][5].as_deref(), Some("t"));
+        assert_eq!(g.rows[0][6], None);
+        db.objects().await.unwrap();
+        db.structure("x").await.unwrap();
+        db.close().await;
+    }
+}

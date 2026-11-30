@@ -9,13 +9,18 @@
 
   let q = $state('');
   let cat = $state<string>('All');
-  const ready = KINDS.filter((x) => x.driver).length;
+  // Categories hold what can be connected to today; everything without a driver sits under "Coming soon".
+  const SOON = 'Coming soon';
+  const group = (x: (typeof KINDS)[number]) => (x.driver ? x.cat : SOON);
+  const count = (c: string) => KINDS.filter((x) => (c === 'All' ? x.driver : group(x) === c)).length;
+  const chips = ['All', ...CATEGORIES.filter(count), SOON];
+  // "All" leaves out Coming soon, except while searching, so a planned database can still be found.
   const sections = $derived(
-    CATEGORIES.filter((c) => cat === 'All' || c === cat)
-      .map((c) => ({ name: c, items: KINDS.filter((x) => x.cat === c && x.label.toLowerCase().includes(q.trim().toLowerCase())) }))
+    [...CATEGORIES, SOON]
+      .filter((c) => (cat === 'All' ? c !== SOON || q.trim() : c === cat))
+      .map((c) => ({ name: c, items: KINDS.filter((x) => group(x) === c && x.label.toLowerCase().includes(q.trim().toLowerCase())) }))
       .filter((s) => s.items.length),
   );
-  const count = (c: string) => (c === 'All' ? KINDS.length : KINDS.filter((x) => x.cat === c).length);
 </script>
 
 <div class="picker">
@@ -30,7 +35,7 @@
       <div class="pick-head">
         <div>
           <h1>Choose a database</h1>
-          <p class="sub">{KINDS.length} databases listed, {ready} ready to connect today. The form adapts to the one you pick.</p>
+          <p class="sub">{count('All')} databases ready to connect today, more coming soon. The form adapts to the one you pick.</p>
         </div>
         <label class="search">
           <Icon name="search" />
@@ -40,7 +45,7 @@
       </div>
 
       <div class="cats" role="group" aria-label="Category">
-        {#each ['All', ...CATEGORIES] as c (c)}
+        {#each chips as c (c)}
           <button class:on={c === cat} aria-pressed={c === cat} onclick={() => (cat = c)}>{c} <span>{count(c)}</span></button>
         {/each}
       </div>

@@ -23,9 +23,9 @@ QueryDB reads URLs that start with `postgres://`, `mysql://`, `mariadb://`, `mon
 ### Step by step
 
 1. Click **New connection** (⌘N).
-2. Choose a database. Search, or filter by category. Databases marked *Coming soon* can't be connected to yet.
+2. Choose a database. Search, or filter by category. Planned databases are listed under *Coming soon* and can't be connected to yet.
 3. Fill in the connection dialog:
-   - **Connection URL** (optional): paste one to fill in the fields below.
+   - **Connection string** (optional): paste one to fill in the fields below.
    - **Name**: what the connection is called in your list.
    - **Tags**: labels such as `LOCAL` or `PROD`. Click a tag to turn it on or off, or add your own.
    - **Host** and **Port**: the port defaults to the database's usual one.
