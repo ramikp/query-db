@@ -2,6 +2,28 @@
 
 Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-01
+
+### Added
+
+- Suggestions while typing in SQL query tabs: keywords, tables and columns.
+- **Beautify** button to format a query or the selection.
+- **Stop** button to cancel a running query (PostgreSQL and MySQL).
+- A hint when PostgreSQL reads a double-quoted value as a column name.
+
+### Changed
+
+- New light and dark colours with higher contrast.
+- Query errors are centred with an icon.
+- The row limit menu and **Export CSV** show only when a query returned rows.
+- Welcome screen: database badges match the New connection tiles.
+- Updated app icons.
+- Windows ships as a `-setup.exe` installer instead of `.msi`. If you installed the `.msi`, uninstall it first.
+
+### Fixed
+
+- **Export CSV** no longer saves the previous result after a failed query.
+
 ## [1.1.0] - 2026-11-30
 
 ### Added
@@ -34,5 +56,6 @@ First stable release.
 - Read-only mode, and light, dark and system themes.
 - Builds for macOS, Windows and Linux.
 
+[1.2.0]: https://github.com/ramikp/query-db/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ramikp/query-db/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ramikp/query-db/releases/tag/v1.0.0

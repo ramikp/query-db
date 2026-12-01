@@ -1,3 +1,13 @@
+import { format } from 'sql-formatter';
+
+/** The query laid out for reading: SQL one clause per line with upper-case keywords, MongoDB's JSON indented.
+ * Throws on text it can't parse, so a query is never half-rewritten. */
+export function beautify(driver: string, src: string): string {
+  if (driver === 'mongodb') return JSON.stringify(JSON.parse(src), null, 2);
+  const language = driver === 'postgres' ? 'postgresql' : driver === 'mysql' ? 'mysql' : 'sqlite';
+  return format(src, { language, keywordCase: 'upper', tabWidth: 2 });
+}
+
 // Tiny SQL highlighter for the editor overlay: keywords, functions, strings, numbers, comments.
 // ponytail: regex, not a parser — good enough for colouring; dollar-quoted and nested strings may colour oddly.
 const KW = new Set(
@@ -110,4 +120,33 @@ export function insertRowSql(driver: string, table: string, values: [string, str
   const q = (s: string) => quoteIdent(driver, s);
   if (!values.length) return driver === 'mysql' ? `INSERT INTO ${q(table)} () VALUES ();` : `INSERT INTO ${q(table)} DEFAULT VALUES;`;
   return `INSERT INTO ${q(table)} (${values.map(([k]) => q(k)).join(', ')}) VALUES (${values.map(([, v]) => literal(driver, v)).join(', ')});`;
+}
+
+export interface Suggestion { text: string; kind: 'keyword' | 'table' | 'column' }
+
+/** Completions for the word ending at `pos`: columns and tables first, then keywords (in the case you're typing).
+ * After `table.` only that table's columns. `from` is where the word starts. */
+export function suggest(src: string, pos: number, tables: string[], columns: Record<string, string[]>): { from: number; items: Suggestion[] } {
+  const before = src.slice(0, pos);
+  const [, qualifier, word] = before.match(/(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)?$/)! as (string | undefined)[];
+  const prefix = (word ?? '').toLowerCase();
+  const none = { from: pos, items: [] };
+  const inStringOrComment = /'|--|\/\*/.test(before.replace(/'[^']*'|"[^"]*"|--[^\n]*\n|\/\*[\s\S]*?\*\//g, ''));
+  if ((!prefix && !qualifier) || inStringOrComment || (!qualifier && KW.has(prefix))) return none;
+  // ponytail: aliases aren't resolved; after `u.` every known column is offered
+  const own = qualifier && columns[qualifier];
+  const cols = own || Object.values(columns).flat();
+  const all: Suggestion[] = [
+    ...[...new Set(cols)].map((text) => ({ text, kind: 'column' as const })),
+    ...(qualifier ? [] : tables.map((text) => ({ text, kind: 'table' as const }))),
+    ...(qualifier ? [] : [...KW].map((k) => ({ text: word === word?.toUpperCase() ? k.toUpperCase() : k, kind: 'keyword' as const }))),
+  ];
+  const items = all.filter((s) => s.text.toLowerCase().startsWith(prefix) && s.text.toLowerCase() !== prefix).slice(0, 8);
+  return { from: pos - prefix.length, items };
+}
+
+/** Postgres reads "x" as a column name; if that's why `sql` failed, says how to write the text value instead. */
+export function quoteHint(sql: string, error: string): string {
+  const name = error.match(/column "(.+)" does not exist/)?.[1];
+  return name && sql.includes(`"${name}"`) ? `\nHint: for a text value, use single quotes: ${literal('postgres', name)}` : '';
 }

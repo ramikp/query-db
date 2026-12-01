@@ -205,10 +205,9 @@
   :global([data-theme='dark']) .ver { background: rgba(255, 255, 255, 0.1); box-shadow: none; }
   .hero p { max-width: 270px; margin: 14px 0 0; font-size: 14px; line-height: 1.55; color: var(--h-soft); }
   .works { margin-top: 28px; }
-  .dbs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; padding: 0; list-style: none; }
-  .dbs li { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--h-chip); box-shadow: 0 0 0 1px var(--border-soft), 0 1px 2px rgba(0, 0, 0, 0.04); }
-  .dbs :global(.badge) { width: 28px; height: 28px; border-radius: 7px; font-size: 9px; background: none !important; }
-  :global([data-theme='dark']) .dbs :global(.badge svg) { fill: var(--t) !important; } /* brand colour on the white chip */
+  /* What we connect to: one row of the same badges as the New connection tiles. */
+  .dbs { display: flex; justify-content: center; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .dbs :global(.badge) { width: 34px; height: 34px; border-radius: 10px; font-size: 11px; }
   .hero .safe { display: flex; align-items: center; justify-content: center; max-width: none; gap: 6px; min-height: 32px; margin: 0; font-size: 10.5px; color: var(--h-faint); }
   footer .theme { margin-left: auto; display: flex; }
   :global(html[data-os='other']) .hero { padding-top: 32px; }

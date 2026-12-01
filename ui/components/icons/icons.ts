@@ -1,6 +1,7 @@
 // Every icon in the app: 24×24 SVG markup, stroked with currentColor by Icon.svelte (round caps and joins).
 // One geometry for all of them: 2px corner radii, shapes inset to a 20px live area, so they sit evenly side by side.
 export const ICONS = {
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',

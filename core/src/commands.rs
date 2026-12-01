@@ -1,7 +1,7 @@
 //! The Tauri commands the UI calls (see ui/lib/api.ts), except the window one.
 use crate::conn::{find, keychain, load, save, Conn};
 use crate::db::{mongo, Db, Grid, Opts};
-use crate::session::{active, open_as, reopen, session, Active};
+use crate::session::{active, open_as, reopen, session, Active, Run, Running};
 use crate::R;
 use serde::Serialize;
 use std::time::Instant;
@@ -206,13 +206,52 @@ pub(crate) async fn table_data(state: State<'_, Active>, table: String, limit: u
 
 #[tauri::command]
 /// `limit`: rows to send back (0 = all). `total` is the result's full row count when it was cut short.
-pub(crate) async fn run_query(state: State<'_, Active>, sql: String, limit: u32) -> R<Page> {
+/// `run`: an id to stop this run with (cancel_query).
+pub(crate) async fn run_query(state: State<'_, Active>, running: State<'_, Running>, sql: String, limit: u32, run: Option<String>) -> R<Page> {
     let db = active(&state)?;
     if matches!(db, Db::Mongo(..)) && session(&state)?.1.read_only && mongo::is_write(&sql) {
         return Err("This connection is read-only. Unlock it in the header to change data.".into());
     }
     let t = Instant::now();
-    let (grid, n) = db.query_limited(&sql, if limit == 0 { usize::MAX } else { limit as usize }).await?;
+    let limit = if limit == 0 { usize::MAX } else { limit as usize };
+    let result = match &run {
+        Some(id) => {
+            running.0.lock().unwrap().insert(id.clone(), Run::default());
+            let result = db.query_tracked(&sql, limit, |server_id| {
+                let mut all = running.0.lock().unwrap();
+                let r = all.get_mut(id).filter(|r| !r.cancelled)?;
+                r.server = Some((db.clone(), server_id));
+                Some(Forget(&running, id))
+            }).await;
+            running.0.lock().unwrap().remove(id);
+            result
+        }
+        None => db.query_limited(&sql, limit).await,
+    };
+    let (grid, n) = result?;
     let total = (n > grid.rows.len()).then(|| n.to_string());
     Ok(Page { grid, total, ms: t.elapsed().as_millis() })
+}
+
+/// Drops a run's entry as soon as its query ends, so a late Stop can't hit whatever uses the connection next.
+struct Forget<'a>(&'a Running, &'a str);
+
+impl Drop for Forget<'_> {
+    fn drop(&mut self) {
+        self.0 .0.lock().unwrap().remove(self.1);
+    }
+}
+
+/// Stops a run started by run_query; the run itself then returns an error. A run still waiting for the
+/// connection is only marked, and gives up when its turn comes.
+#[tauri::command]
+pub(crate) async fn cancel_query(running: State<'_, Running>, run: String) -> R<()> {
+    let server = running.0.lock().unwrap().get_mut(&run).and_then(|r| {
+        r.cancelled = true;
+        r.server.clone()
+    });
+    match server {
+        Some((db, id)) => db.cancel(&id).await,
+        None => Ok(()),
+    }
 }
