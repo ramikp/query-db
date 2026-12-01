@@ -51,5 +51,5 @@
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 12px; cursor: pointer; }
   .chip:hover { border-color: var(--text-3); color: var(--text); }
   .chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
-  .chip b { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10px; }
+  .chip b { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 10px; }
 </style>

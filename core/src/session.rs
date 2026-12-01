@@ -28,6 +28,16 @@ pub(crate) struct Session {
     pub(crate) opts: Opts,
 }
 
+/// Query runs that can be stopped, by the id the UI gave each.
+#[derive(Default)]
+pub(crate) struct Running(pub(crate) Mutex<HashMap<String, Run>>);
+
+#[derive(Default)]
+pub(crate) struct Run {
+    pub(crate) server: Option<(Db, String)>, // set once it has the connection
+    pub(crate) cancelled: bool,
+}
+
 pub(crate) fn active(state: &State<Active>) -> R<Db> {
     state.0.lock().unwrap().current().map(|s| s.db.clone()).ok_or("Not connected".into())
 }

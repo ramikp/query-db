@@ -17,7 +17,7 @@ jobs:
             args: --target universal-apple-darwin --bundles app,dmg
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
           - os: windows-latest
-            args: --bundles msi
+            args: --bundles nsis
           - os: ubuntu-22.04
             args: --bundles deb,appimage
     runs-on: ${{ matrix.os }}

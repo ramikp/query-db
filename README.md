@@ -14,7 +14,7 @@ Get the latest build from the [Releases page](https://github.com/ramikp/query-db
 | System | File |
 |---|---|
 | macOS 12 or later (Apple Silicon and Intel) | `.dmg` |
-| Windows | `.msi` |
+| Windows | `-setup.exe` |
 | Linux | `.deb` or `.AppImage` |
 
 The builds aren't code-signed yet, so macOS and Windows warn on first launch. The [install guide](docs/install.md) shows how to open the app.
