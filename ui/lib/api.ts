@@ -67,7 +67,8 @@ export const api = {
   /** `total` comes with the first page (offset 0) only. */
   tableData: (table: string, limit: number, offset: number) => invoke<Page>('table_data', { table, limit, offset }),
   /** `limit`: rows to bring back, 0 = all; `total` is set when the result had more. */
-  runQuery: (sql: string, limit: number) => invoke<Page>('run_query', { sql, limit }),
+  runQuery: (sql: string, limit: number, run?: string) => invoke<Page>('run_query', { sql, limit, run }),
+  cancelQuery: (run: string) => invoke<void>('cancel_query', { run }),
   saveText: (path: string, text: string) => invoke<void>('save_text', { path, text }),
 };
 

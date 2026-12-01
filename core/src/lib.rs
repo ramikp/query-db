@@ -14,6 +14,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(session::Active::default())
+        .manage(session::Running::default())
         .invoke_handler(tauri::generate_handler![
             window::fit_window,
             commands::save_text,
@@ -33,7 +34,8 @@ pub fn run() {
             commands::objects,
             commands::structure,
             commands::table_data,
-            commands::run_query
+            commands::run_query,
+            commands::cancel_query
         ])
         .run(tauri::generate_context!())
         .expect("error while running QueryDB");

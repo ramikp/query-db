@@ -12,15 +12,21 @@ Type SQL in the editor and press **⌘↵** (or click **Run Current**).
 - Otherwise, the statement under the cursor runs. You can keep many statements in one tab and run them one at a time.
 - In a script with several result sets, the last one is shown.
 
+While you type SQL, suggestions list keywords, tables and the columns of tables named in the statement. Use ↑ and ↓ to move, **Enter** or **Tab** to accept and **Esc** to close.
+
+**Beautify** formats the selection, or the whole editor.
+
+On PostgreSQL and MySQL, **Stop** cancels a running query. After stopping inside a PostgreSQL transaction, run `ROLLBACK`.
+
 The footer shows how many rows came back (or were affected) and how long it took. The status bar shows the cursor's line and column.
 
 ## Row limit
 
-The **rows** menu in the status bar sets how many rows a query brings back: 100, 500, 1,000, 5,000 or all. The footer tells you when there were more, for example *first 100 of 52,310 rows*. Your choice is remembered.
+The **rows** menu in the status bar sets how many rows a query brings back: 100, 500, 1,000, 5,000 or all. The footer tells you when there were more, for example *first 100 of 52,310 rows*. Your choice is remembered. The menu shows once a query has returned rows.
 
 ## Export to CSV
 
-Click **Export CSV** in the footer to save the results on screen as a CSV file.
+Click **Export CSV** in the footer to save the results on screen as a CSV file. The button shows when there are rows to export.
 
 ## MongoDB queries
 

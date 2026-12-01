@@ -28,7 +28,7 @@ On macOS 14 or earlier you can instead right-click (or Control-click) **QueryDB*
 The Windows installer isn't code-signed yet, so the browser and Windows warn about it. Download it only from the project's releases page.
 
 1. In Edge, when it says the file *isn't commonly downloaded*, open **…** next to the download, click **Keep**, then **Show more → Keep anyway**.
-2. Run the `.msi`. If *"Windows protected your PC"* appears, click **More info → Run anyway**.
+2. Run the `-setup.exe`. If *"Windows protected your PC"* appears, click **More info → Run anyway**.
 
 ## Light and dark mode
 
