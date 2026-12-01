@@ -278,7 +278,7 @@
   .ghost:hover:not(:disabled) { border-color: var(--text-3); }
   .ghost.danger { border-color: transparent; background: none; color: var(--danger); padding-left: 8px; }
   .ghost.danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
-  .primary { border: 1px solid var(--accent); background: var(--accent); color: #fff; font-weight: 500; min-width: 90px; }
+  .primary { border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 500; min-width: 90px; }
   .primary:hover:not(:disabled) { background: var(--accent-hover); }
   .ghost:disabled, .primary:disabled { opacity: 0.55; cursor: default; }
 

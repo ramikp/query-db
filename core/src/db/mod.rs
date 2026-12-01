@@ -2,7 +2,7 @@
 use crate::Conn;
 use futures_util::TryStreamExt;
 use serde::Serialize;
-use sqlx::{Column, Either, Row};
+use sqlx::{Column, Either, Executor, Row};
 
 pub mod mongo;
 mod mysql;
@@ -58,7 +58,7 @@ macro_rules! run {
         let mut g = Grid::default();
         let mut n = 0usize;
         let mut fresh = false;
-        let mut s = sqlx::raw_sql($sql).fetch_many($pool);
+        let mut s = Executor::fetch_many($pool, sqlx::raw_sql($sql));
         while let Some(item) = s.try_next().await.map_err(err)? {
             match item {
                 Either::Left(r) => {
@@ -141,6 +141,46 @@ impl Db {
                 (g, n)
             }
         })
+    }
+
+    /// Like `query_limited`, but cancellable on Postgres and MySQL: `started` gets the server's id for the
+    /// connection before the query runs, and returns a guard held while it runs (None: don't run it).
+    /// SQLite and MongoDB just run.
+    pub async fn query_tracked<G>(&self, sql: &str, limit: usize, started: impl FnOnce(String) -> Option<G>) -> Result<(Grid, usize), String> {
+        // The id query and the user's query share one checkout, so the id can't belong to another run.
+        macro_rules! tracked {
+            ($pool:expr, $id_sql:expr) => {{
+                let mut c = $pool.acquire().await.map_err(err)?;
+                let row = Executor::fetch_one(&mut *c, sqlx::raw_sql($id_sql)).await.map_err(err)?;
+                // declared after `c`, so it's dropped before the connection goes back to the pool
+                let _guard = started(cell(&row, 0).ok_or("No connection id")?).ok_or("Query cancelled")?;
+                run!(&mut *c, sql, limit)
+            }};
+        }
+        Ok(match self {
+            Db::Pg(p) => tracked!(p, "SELECT pg_backend_pid()"),
+            Db::My(p) => tracked!(p, "SELECT CONNECTION_ID()"),
+            _ => return self.query_limited(sql, limit).await,
+        })
+    }
+
+    /// Stops what the connection `id` is running, from a second short-lived connection.
+    pub async fn cancel(&self, id: &str) -> Result<(), String> {
+        let id: u64 = id.parse().map_err(err)?;
+        macro_rules! side {
+            ($pool:ident, $p:expr, $sql:expr) => {{
+                let side = sqlx::$pool::connect_with((*$p.connect_options()).clone()).await.map_err(err)?;
+                let sent = sqlx::raw_sql(&$sql).execute(&side).await.map_err(err);
+                side.close().await;
+                sent?;
+            }};
+        }
+        match self {
+            Db::Pg(p) => side!(PgPool, p, format!("SELECT pg_cancel_backend({id})")),
+            Db::My(p) => side!(MySqlPool, p, format!("KILL QUERY {id}")),
+            _ => return Err("This database can't cancel a running query".into()),
+        }
+        Ok(())
     }
 
     /// A page of rows (or documents). The total count comes with the first page only (offset 0):
@@ -233,6 +273,23 @@ mod tests {
         assert_eq!(g.rows[0][3].as_deref(), Some("6f1c0b3e-2a7d-4c4e-9d1a-2b8f3c4d5e6f"));
         assert_eq!(g.rows[0][5].as_deref(), Some("t"));
         assert_eq!(g.rows[0][6], None);
+        let (tx, mut rx) = (std::sync::Mutex::new(None), None::<String>);
+        let run = db.query_tracked("SELECT pg_sleep(30)", 1, |id| { *tx.lock().unwrap() = Some(id); Some(()) });
+        let stop = async {
+            while rx.is_none() {
+                tokio::task::yield_now().await;
+                rx = tx.lock().unwrap().clone();
+            }
+            // retried: the first cancel can arrive before the sleep has started
+            loop {
+                db.cancel(rx.as_deref().unwrap()).await.unwrap();
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            r = run => assert!(r.err().unwrap().contains("cancel")),
+            _ = stop => unreachable!(),
+        }
         db.objects().await.unwrap();
         db.structure("x").await.unwrap();
         db.close().await;

@@ -115,9 +115,9 @@
   footer { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 20px 18px; }
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
   .btn:hover:not(:disabled) { border-color: var(--text-3); }
-  .btn.primary { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 500; }
+  .btn.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 500; }
   .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
-  .btn.danger { border-color: var(--danger); background: var(--danger); color: #fff; font-weight: 500; }
+  .btn.danger { border-color: var(--danger); background: var(--danger); color: var(--on-accent); font-weight: 500; }
   .btn.danger:hover:not(:disabled) { filter: brightness(1.08); }
   .btn:disabled { opacity: 0.55; cursor: default; }
   .btn.apart { margin-right: auto; }

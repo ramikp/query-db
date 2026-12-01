@@ -14,5 +14,5 @@
   <rect x="64" y="62" width="24" height="6" rx="3" fill="var(--accent)" opacity=".7" />
   <rect x="108" y="62" width="16" height="6" rx="3" fill="var(--accent)" opacity=".5" />
   <circle cx="138" cy="96" r="16" fill="var(--accent)" />
-  <path d="m132 96 4 4 8-8" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="m132 96 4 4 8-8" stroke="var(--on-accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

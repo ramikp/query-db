@@ -1,5 +1,13 @@
 import { expect, test } from 'bun:test';
-import { addColumnSql, createIndexSql, createTableSql, dropSql, highlight, insertRowSql, literal, statementAt } from './sql';
+import { addColumnSql, beautify, createIndexSql,createTableSql, dropSql, highlight, insertRowSql, literal, quoteHint, statementAt, suggest } from './sql';
+
+test('beautify', () => {
+  expect(beautify('postgres', "select id, name from users where code = '2611-32' -- mine")).toBe(
+    "SELECT\n  id,\n  name\nFROM\n  users\nWHERE\n  code = '2611-32' -- mine",
+  );
+  expect(beautify('mongodb', '{"find":"users"}')).toBe('{\n  "find": "users"\n}');
+  expect(() => beautify('mongodb', '{nope')).toThrow();
+});
 
 test('highlight', () => {
   expect(highlight("SELECT COUNT(id) FROM t WHERE a = 'x<y' AND n > 5 -- hi")).toBe(
@@ -61,4 +69,24 @@ test('insertRowSql', () => {
   expect(insertRowSql('sqlite', 't', [])).toBe('INSERT INTO "t" DEFAULT VALUES;');
   expect(insertRowSql('mysql', 't', [])).toBe('INSERT INTO `t` () VALUES ();');
   expect(insertRowSql('mongodb', 'u', [['n', '42'], ['s', 'hi']])).toBe('{"insert":"u","documents":[{"n":42,"s":"hi"}]}');
+});
+
+test('suggest', () => {
+  const tables = ['users', 'orders'];
+  const cols = { users: ['id', 'email'] };
+  const at = (s: string) => suggest(s, s.length, tables, cols).items.map((i) => i.text);
+  expect(at('select * from us')).toEqual(['users', 'using']);
+  expect(at('SEL')).toEqual(['SELECT']);
+  expect(at('select em')).toEqual(['email']);
+  expect(at('select users.')).toEqual(['id', 'email']);
+  expect(at('select')).toEqual([]); // a finished keyword: Enter stays a newline
+  expect(at("where a = 'us")).toEqual([]);
+  expect(at('-- us')).toEqual([]);
+  expect(at("where a = 'x' and us")).toEqual(['users', 'using']);
+});
+
+test('quoteHint', () => {
+  const err = 'error returned from database: column "2611-32" does not exist';
+  expect(quoteHint('select * from t where a = "2611-32"', err)).toBe("\nHint: for a text value, use single quotes: '2611-32'");
+  expect(quoteHint('select nope from t', 'column "nope" does not exist')).toBe(''); // not written in double quotes
 });
