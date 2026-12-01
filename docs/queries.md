@@ -20,6 +20,8 @@ On PostgreSQL and MySQL, **Stop** cancels a running query. After stopping inside
 
 The footer shows how many rows came back (or were affected) and how long it took. The status bar shows the cursor's line and column.
 
+You can also double-click a cell in the results to change it, as in a [table](workspace.md#edit-a-cell). This works for `SELECT * FROM table` or a list of plain columns that includes the primary key, with optional `WHERE`, `ORDER BY` and `LIMIT`; not for joins, aliases or expressions.
+
 ## Row limit
 
 The **rows** menu in the status bar sets how many rows a query brings back: 100, 500, 1,000, 5,000 or all. The footer tells you when there were more, for example *first 100 of 52,310 rows*. Your choice is remembered. The menu shows once a query has returned rows.

@@ -55,6 +55,10 @@ Each dialog shows the exact statement it will run before you confirm. To drop a 
 
 To create a table, click **New table** (⇧⌘N), add columns with their types, and mark which allow NULL and which form the primary key.
 
+### Edit a cell
+
+In a table's **Data** view, double-click a cell and change the value. Press **Enter** to see the `UPDATE` statement under the grid, then **Enter** again (or **Save**) to run it. **Esc** cancels, and **Set NULL** empties the value. Long or multi-line values open in a dialog instead. The table needs a primary key. Views and MongoDB collections can't be edited this way.
+
 ## Switch databases
 
 Click the database button (⌘D) to list the databases on the server. Type to filter, use ↑/↓ and **Enter**, or ⌘1 to ⌘9. Your saved connection isn't changed.

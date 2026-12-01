@@ -29,7 +29,7 @@
 {#if t.err}
   <div class="error sel-text">{t.err}</div>
 {:else if t.res}
-  <Grid grid={t.res} types={t.view === 'data' ? (t.types ?? {}) : {}} structure={t.view === 'structure'} onend={() => loadMore(t)} />
+  <Grid grid={t.res} types={t.view === 'data' ? (t.types ?? {}) : {}} structure={t.view === 'structure'} table={t.view === 'data' && t.kind === 'table' && !ws.mongo ? t.name : undefined} onend={() => loadMore(t)} />
 {:else}
   <div class="blank"></div>
 {/if}

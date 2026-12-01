@@ -150,3 +150,24 @@ export function quoteHint(sql: string, error: string): string {
   const name = error.match(/column "(.+)" does not exist/)?.[1];
   return name && sql.includes(`"${name}"`) ? `\nHint: for a text value, use single quotes: ${literal('postgres', name)}` : '';
 }
+
+/** UPDATE one cell of the row identified by `keys` (its primary key). `value` null sets NULL. SQL only. */
+export function updateCellSql(driver: string, table: string, column: string, value: string | null, keys: [string, string][]): string {
+  const q = (s: string) => quoteIdent(driver, s);
+  return `UPDATE ${q(table)} SET ${q(column)} = ${value === null ? 'NULL' : literal(driver, value)} WHERE ${keys.map(([k, v]) => `${q(k)} = ${literal(driver, v)}`).join(' AND ')};`;
+}
+
+/**
+ * The table a query's rows can be edited in: only `SELECT * | plain columns FROM one_table [WHERE / ORDER BY / LIMIT]`,
+ * so each cell is that table's column of the same name. Anything else (joins, aliases, expressions, schema.table): null.
+ */
+export function editableTable(driver: string, sql: string): string | null {
+  const id = driver === 'mysql' ? '(?:`[^`]+`|[A-Za-z_]\\w*)' : '(?:"[^"]+"|[A-Za-z_]\\w*)';
+  const m = sql.replace(/^(\s*(--[^\n]*\n|\/\*[\s\S]*?\*\/))*/, '').match(
+    new RegExp(`^\\s*select\\s+(?:\\*|${id}(?:\\s*,\\s*${id})*)\\s+from\\s+(${id})(\\s+(?:where|order\\s+by|limit|offset)\\b[\\s\\S]*?)?\\s*;?\\s*$`, 'i'),
+  );
+  if (!m || /\b(join|union|intersect|except|group)\b|;/i.test(m[2] ?? '')) return null;
+  const t = m[1];
+  if (t[0] === '"' || t[0] === '`') return t.slice(1, -1);
+  return driver === 'postgres' ? t.toLowerCase() : t; // Postgres folds unquoted names
+}
