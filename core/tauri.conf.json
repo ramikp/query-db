@@ -12,7 +12,9 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "QueryDB",
+        "visible": false,
         "width": 900,
         "height": 580,
         "minWidth": 760,

@@ -3,7 +3,7 @@
   import { keys, mod } from '../../lib/platform';
   import { save as saveDialog } from '@tauri-apps/plugin-dialog';
   import { api, errMsg, toCsv } from '../../lib/api';
-  import { beautify, highlight, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
+  import { beautify, editableTable, highlight, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
   import { fmt, ws } from '../../lib/workspace.svelte';
   import Grid from '../shared/Grid.svelte';
   import Icon from '../icons/Icon.svelte';
@@ -30,6 +30,9 @@
       tab.info = `Stop failed: ${errMsg(e)}`;
     }
   }
+
+  // The database / schema in use: a result can only be edited where it was read from.
+  const at = $derived(JSON.stringify([ws.dbName, ws.schemas.current]));
 
   // The row limit and Export only show beside a result with rows (q.res still holds the old one after an error).
   const hasRows = $derived(!q.err && !!q.res?.rows.length);
@@ -60,9 +63,12 @@
     tab.running = true;
     tab.run = crypto.randomUUID();
     tab.info = 'Running…';
+    const table = mongo ? null : editableTable(ws.conn!.driver, s);
+    const ranAt = at;
     try {
       const p = await ws.track(api.runQuery(s, limit, tab.run));
       tab.res = p.grid;
+      tab.edit = table ? { table, at: ranAt } : undefined;
       tab.err = '';
       const n = p.grid.rows.length;
       tab.info = `${n ? (p.total ? `first ${fmt(n)} of ${fmt(p.total)} rows` : `${fmt(n)} rows`) : `${fmt(p.grid.affected)} rows affected`} · ${p.ms} ms`;
@@ -256,7 +262,7 @@
     </div>
   </div>
 {:else if q.res}
-  <Grid grid={q.res} />
+  <Grid grid={q.res} table={q.edit?.at === at ? q.edit.table : undefined} />
 {:else}
   <div class="blank">Results appear here</div>
 {/if}

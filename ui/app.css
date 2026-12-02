@@ -33,30 +33,30 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #111318;
-  --surface: #1a1d24;
-  --sunken: #14161c;
-  --hover: #272b35;
-  --border: #2e333e;
-  --border-soft: #242831;
-  --text: #e8eaf0;
-  --text-2: #abb2c0;
-  --text-3: #848c9d;
+  --bg: #121212;
+  --surface: #1e1e1e;
+  --sunken: #171717;
+  --hover: #333333;
+  --border: #474747;
+  --border-soft: #343434;
+  --text: #f0f0f0;
+  --text-2: #cfcfcf;
+  --text-3: #a8a8a8;
   --accent: #6c9fff;
   --on-accent: #0b1220;
   --accent-hover: #8ab3ff;
-  --accent-soft: rgba(108, 159, 255, 0.17);
+  --accent-soft: rgba(108, 159, 255, 0.26);
   --accent-text: #b4cdff;
-  --row-sel: rgba(108, 159, 255, 0.15);
-  --row-hover: rgba(255, 255, 255, 0.035);
-  --focus: rgba(108, 159, 255, 0.32);
+  --row-sel: rgba(108, 159, 255, 0.26);
+  --row-hover: rgba(255, 255, 255, 0.07);
+  --focus: rgba(108, 159, 255, 0.45);
   --danger: #ff7b72;
   --ok: #4ed38a;
   --kw: #c3a6ff;
   --str: #7ddfa8;
   --fn: #ffb480;
-  --ink: #e8eaf0;
-  --ink-text: #111318;
+  --ink: #f0f0f0;
+  --ink-text: #121212;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 24px 60px -18px rgba(0, 0, 0, 0.7);
   --glow: rgba(79, 139, 255, 0.1);
   --tint-mix: 22%;
@@ -158,5 +158,5 @@ h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
 }
 [data-theme='dark'] .brand-panel {
   --h-text: var(--text); --h-soft: var(--text-2); --h-faint: var(--text-3); --h-chip: var(--surface); --h-glow: rgba(245, 165, 36, 0.22);
-  background: radial-gradient(120% 70% at 50% 30%, #232834 0%, #181b22 50%, #111318 100%); border-right-color: var(--border-soft);
+  background: radial-gradient(120% 70% at 50% 30%, #2a2a2a 0%, #1c1c1c 50%, #121212 100%); border-right-color: var(--border-soft);
 }

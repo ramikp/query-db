@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { addColumnSql, beautify, createIndexSql,createTableSql, dropSql, highlight, insertRowSql, literal, quoteHint, statementAt, suggest } from './sql';
+import { addColumnSql, beautify, createIndexSql,createTableSql, dropSql, editableTable, highlight, insertRowSql, literal, quoteHint, statementAt, suggest, updateCellSql } from './sql';
 
 test('beautify', () => {
   expect(beautify('postgres', "select id, name from users where code = '2611-32' -- mine")).toBe(
@@ -89,4 +89,19 @@ test('quoteHint', () => {
   const err = 'error returned from database: column "2611-32" does not exist';
   expect(quoteHint('select * from t where a = "2611-32"', err)).toBe("\nHint: for a text value, use single quotes: '2611-32'");
   expect(quoteHint('select nope from t', 'column "nope" does not exist')).toBe(''); // not written in double quotes
+});
+
+test('updateCellSql', () => {
+  expect(updateCellSql('postgres', 'users', 'name', "O'Hara", [['id', '5']])).toBe(`UPDATE "users" SET "name" = 'O''Hara' WHERE "id" = '5';`);
+  expect(updateCellSql('mysql', 't', 'c', null, [['a', '1'], ['b', 'x']])).toBe("UPDATE `t` SET `c` = NULL WHERE `a` = '1' AND `b` = 'x';");
+});
+
+test('editableTable', () => {
+  expect(editableTable('postgres', '-- all\nSELECT * FROM Users WHERE id > 1 ORDER BY id LIMIT 5;')).toBe('users');
+  expect(editableTable('sqlite', 'select id, "Name" from "My Table"')).toBe('My Table');
+  for (const s of [
+    'select name as id from t', 'select count(*) from t', 'select * from a, b', 'select * from a join b on 1',
+    'select * from public.t', 'select * from t where 1 union select * from u', 'select * from t where 1; delete from t', 'update t set a = 1',
+  ]) expect(editableTable('postgres', s)).toBeNull();
+  expect(editableTable('mysql', 'select "name" from t')).toBeNull(); // a string in MySQL
 });
