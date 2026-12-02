@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { mod } from './lib/platform';
+  import { mod, isMac } from './lib/platform';
+  import { setTitleBar } from './lib/theme.svelte';
   import { fade } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
   import { api, errMsg, isDesktop, DESKTOP_ONLY, type Conn } from './lib/api';
@@ -171,8 +173,24 @@
       const floor = () => w.setMinSize(new LogicalSize(...min));
       const fit = () => api.fitWindow(Math.max(s.w, min[0]), Math.max(s.h, min[1]), to === 'max'); // home never fills; animated on macOS (window.rs)
       // shrinking: lower the floor first (or the size is clamped to it); growing: raise it after (or the window jumps)
-      if (to === 'small') { await floor(); await fit(); } else { await fit(); await floor(); }
+      // (off macOS there is no animation to jump: set the floor first, or it lands on the maximized window afterwards)
+      if (to === 'small' || !isMac) { await floor(); await fit(); } else { await fit(); await floor(); }
     }).catch(() => {}).finally(() => (settled = to));
+  });
+
+  $effect(() => setTitleBar(screen === 'main' ? '--sunken' : '--surface'));
+
+  // Start-up: the window stays hidden (tauri.conf.json) until the start screen has painted at its first size, so there is
+  // no blank frame; then the loading state is held for a moment so it is actually seen.
+  let booting = $state(isDesktop);
+  let shown = false;
+  $effect(() => {
+    if (!isDesktop || shown || settled === null) return;
+    shown = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      getCurrentWindow().show().catch(() => {});
+      setTimeout(() => (booting = false), 1300);
+    }));
   });
 
   // ⌘N new connection, ⌘O open a file — from anywhere
@@ -188,11 +206,19 @@
 
   // One key per page: changing it remounts the page, which fades it in.
   const pageKey = $derived(
-    !loaded ? 'loading'
+    !loaded || booting ? 'boot' // start-up loader, then the start screen fades in
       : screen === 'main' && active ? `main:${active.id}`
       : screen,
   );
-  const fadeIn = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180 };
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Page changes fade in quickly. The first reveal (start-up loader → start screen) is slower and waits for the loader to
+  // fade out, so the two crossfade smoothly instead of cutting.
+  let firstReveal = true;
+  const fadeIn = () => {
+    const first = firstReveal && !booting && loaded;
+    if (first) firstReveal = false;
+    return still ? { duration: 0 } : first ? { duration: 450, delay: 160, easing: cubicOut } : { duration: 180 };
+  };
 
   reload();
 </script>
@@ -201,9 +227,13 @@
 
 <div class="view" class:veiled>
   {#key pageKey}
-    <div class="page-fade" in:fade={fadeIn}>
-      {#if !loaded}
-        <!-- first load: nothing yet -->
+    <div class="page-fade" in:fade={fadeIn()}>
+      {#if !loaded || booting}
+        <div class="boot" role="status" aria-label="Loading" out:fade|global={{ duration: still ? 0 : 240, easing: cubicOut }}>
+          <img src="/icon.png" width="96" height="96" alt="" />
+          <h1>QueryDB</h1>
+          <div class="bar"></div>
+        </div>
       {:else if screen === 'main' && active}
         <Workspace conn={active} all={conns} {openIds} onopen={open} onclose={closeConn} onnew={newConnection} onhome={leaveWorkspace} />
       {:else if screen === 'pick'}
@@ -251,7 +281,18 @@
   .view { position: relative; transition: opacity 0.2s ease-out; } /* holds the progress line */
   .view.veiled { opacity: 0; transition: none; } /* off at once: the new page never shows at the old size */
   @media (prefers-reduced-motion: reduce) { .view { transition: none; } }
-  .page-fade { flex: 1; min-width: 0; display: flex; }
+  .page-fade { position: absolute; inset: 0; display: flex; } /* stacked, so an outgoing page can fade under the incoming one */
+  /* Start-up: logo, name and a progress bar centred in the whole window */
+  .boot { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--surface); color: var(--text); }
+  .boot > * { animation: boot-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .boot h1 { animation-delay: 0.08s; }
+  .boot .bar { animation-delay: 0.16s; }
+  @keyframes boot-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+  .boot h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 0.2px; }
+  .boot .bar { width: 140px; height: 3px; border-radius: 2px; background: var(--border-soft); overflow: hidden; margin-top: 6px; }
+  .boot .bar::after { content: ''; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--accent); animation: boot-slide 1.1s ease-in-out infinite; }
+  @keyframes boot-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @media (prefers-reduced-motion: reduce) { .boot > * { animation: none; } .boot .bar::after { animation: none; width: 100%; opacity: 0.5; } }
   /* Pages keep their controls below 38px, clear of the traffic lights; Welcome's corner toggle sits above it (z-index). */
   .drag { position: fixed; top: 0; left: 0; right: 0; height: 38px; }
 </style>
