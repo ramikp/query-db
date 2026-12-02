@@ -1,6 +1,6 @@
 [package]
 name = "querydb"
-version = "1.2.0"
+version = "1.3.0"
 description = "QueryDB: a fast native database client"
 authors = ["you"]
 edition = "2024"

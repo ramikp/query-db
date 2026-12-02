@@ -4,12 +4,18 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-02
+
 ### Added
 
 - Double-click a cell in a table or query result to edit it (PostgreSQL, MySQL and SQLite tables with a primary key).
+- Downloads for Windows (x64 and arm64) and Linux (x64 and arm64: AppImage, DEB and RPM), and separate macOS builds for Apple Silicon and Intel. The Windows installers are code-signed.
+- A centred start-up loader that fades into the start screen.
+- Windows: the window glides between the home and workspace sizes, and the title bar takes the colour of the current page (Windows 11).
 
 ### Changed
 
+- New QueryDB logo for the app icons and the Welcome screen.
 - The dark theme is a neutral grey instead of blue-tinted, with higher contrast for text, borders and selected rows.
 
 ## [1.2.0] - 2026-12-01
@@ -66,6 +72,7 @@ First stable release.
 - Read-only mode, and light, dark and system themes.
 - Builds for macOS, Windows and Linux.
 
+[1.3.0]: https://github.com/ramikp/query-db/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/ramikp/query-db/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ramikp/query-db/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ramikp/query-db/releases/tag/v1.0.0
