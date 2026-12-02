@@ -17,7 +17,7 @@ export interface TableTab {
   res: G | null; total: string | null; err: string; info: string;
   types: Record<string, string> | null; seq: number;
 }
-export interface QueryTab { id: number; type: 'query'; name: string; sql: string; res: G | null; err: string; info: string; running: boolean; run?: string }
+export interface QueryTab { id: number; type: 'query'; name: string; sql: string; res: G | null; err: string; info: string; running: boolean; run?: string; edit?: { table: string; at: string } } // edit: where the result's cells can be changed
 export type Tab = TableTab | QueryTab;
 
 export const fmt = (n: string | number | null | undefined) => (n == null || n === '' || isNaN(+n) ? (n ?? '?') : (+n).toLocaleString());

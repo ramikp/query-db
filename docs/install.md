@@ -5,13 +5,27 @@
 ## Requirements
 
 - macOS 12 or later, on Apple Silicon or Intel.
+- Windows 10 or later, on x64 or arm64.
+- Linux on x64 or arm64.
 
 ## Download
 
-1. Go to the [Releases page](https://github.com/ramikp/query-db/releases) and download the latest `QueryDB_<version>_universal.dmg`.
-2. Open the DMG and drag **QueryDB** into **Applications**.
+Go to the [Releases page](https://github.com/ramikp/query-db/releases) and download the latest file for your system:
 
-## First launch
+| System | File |
+|---|---|
+| macOS, Apple Silicon (M1 or later) | `QueryDB_<version>_aarch64.dmg` |
+| macOS, Intel | `QueryDB_<version>_x64.dmg` |
+| Windows, x64 | `QueryDB_<version>_x64-setup.exe` |
+| Windows, arm64 | `QueryDB_<version>_arm64-setup.exe` |
+| Linux, x64 | `.AppImage`, `.deb` or `.rpm` (`amd64` / `x86_64`) |
+| Linux, arm64 | `.AppImage`, `.deb` or `.rpm` (`arm64` / `aarch64`) |
+
+## macOS
+
+Open the DMG and drag **QueryDB** into **Applications**.
+
+### First launch
 
 Release builds aren't signed with an Apple Developer ID yet, so the first launch shows *"Apple could not verify “QueryDB” is free of malware…"*:
 
@@ -23,12 +37,18 @@ You only need to do this once. After that, QueryDB opens normally.
 
 On macOS 14 or earlier you can instead right-click (or Control-click) **QueryDB**, choose **Open**, then click **Open**.
 
-## Windows warnings
+## Windows
 
-The Windows installer isn't code-signed yet, so the browser and Windows warn about it. Download it only from the project's releases page.
+Run the `-setup.exe`. The installer is code-signed through [SignPath Foundation](https://signpath.org/), so Windows shows the publisher name. A new certificate still has to build reputation, so SmartScreen may warn for a while. Download only from the project's releases page.
 
 1. In Edge, when it says the file *isn't commonly downloaded*, open **…** next to the download, click **Keep**, then **Show more → Keep anyway**.
-2. Run the `-setup.exe`. If *"Windows protected your PC"* appears, click **More info → Run anyway**.
+2. If *"Windows protected your PC"* appears, click **More info → Run anyway**.
+
+## Linux
+
+- **AppImage:** `chmod +x QueryDB_*.AppImage`, then run it.
+- **Debian / Ubuntu:** `sudo apt install ./QueryDB_*.deb`
+- **Fedora / RHEL:** `sudo dnf install ./QueryDB-*.rpm`
 
 ## Light and dark mode
 

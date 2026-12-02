@@ -2,6 +2,16 @@
 
 Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Double-click a cell in a table or query result to edit it (PostgreSQL, MySQL and SQLite tables with a primary key).
+
+### Changed
+
+- The dark theme is a neutral grey instead of blue-tinted, with higher contrast for text, borders and selected rows.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added

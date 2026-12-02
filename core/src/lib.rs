@@ -5,6 +5,7 @@ mod session;
 mod window;
 
 pub use conn::Conn;
+use tauri::Manager;
 
 type R<T> = Result<T, String>;
 
@@ -15,7 +16,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(session::Active::default())
         .manage(session::Running::default())
+        .setup(|app| {
+            // The main window starts hidden and the page shows it once painted. Safety net if that never happens.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.show();
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            window::titlebar_color,
             window::fit_window,
             commands::save_text,
             commands::databases,
