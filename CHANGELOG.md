@@ -4,12 +4,18 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-04
+
+### Fixed
+
+- Windows installers (x64 and arm64) are attached to the release again. In 1.3.0 the Windows build stopped at the code-signing step, so no installer was published. The installers are unsigned until the project is accepted by SignPath Foundation, so Windows SmartScreen warns on first launch.
+
 ## [1.3.0] - 2026-12-02
 
 ### Added
 
 - Double-click a cell in a table or query result to edit it (PostgreSQL, MySQL and SQLite tables with a primary key).
-- Downloads for Windows (x64 and arm64) and Linux (x64 and arm64: AppImage, DEB and RPM), and separate macOS builds for Apple Silicon and Intel. The Windows installers are code-signed.
+- Downloads for Windows (x64 and arm64) and Linux (x64 and arm64: AppImage, DEB and RPM), and separate macOS builds for Apple Silicon and Intel.
 - A centred start-up loader that fades into the start screen.
 - Windows: the window glides between the home and workspace sizes, and the title bar takes the colour of the current page (Windows 11).
 
@@ -72,6 +78,7 @@ First stable release.
 - Read-only mode, and light, dark and system themes.
 - Builds for macOS, Windows and Linux.
 
+[1.3.1]: https://github.com/ramikp/query-db/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/ramikp/query-db/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/ramikp/query-db/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ramikp/query-db/compare/v1.0.0...v1.1.0
