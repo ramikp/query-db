@@ -10,7 +10,7 @@ import { idColumn, nextColumnName, typesFor, untitledName, type TableColumn } fr
 export const RO = 'Read-only: unlock in the header to change';
 
 export type Obj = { name: string; kind: string };
-export type View = 'data' | 'structure' | 'indexes';
+export type View = 'data' | 'structure' | 'indexes' | 'diagram';
 export type Choice = { current: string | null; all: string[] }; // databases or schemas: current + all
 /** One open table (or view / collection): each tab keeps its own view, loaded rows and selection. */
 export interface TableTab {
@@ -29,10 +29,12 @@ export interface CreateTab {
   cols: TableColumn[];
   showSql: boolean;
 }
-export type Tab = TableTab | QueryTab | CreateTab;
+/** The database diagram: every table and foreign key (one such tab at most). seq: bumped to reload it. */
+export interface DiagramTab { id: number; type: 'diagram'; name: string; seq: number }
+export type Tab = TableTab | QueryTab | CreateTab | DiagramTab;
 
 /** How many unsaved row changes a tab holds. */
-export const unsaved = (t: Tab) => (t.type === 'create' ? 0 : counts(t.pending).all);
+export const unsaved = (t: Tab) => (t.type === 'table' || t.type === 'query' ? counts(t.pending).all : 0);
 
 /** A tab's label: a create tab shows the name being typed (untitled_table_1 at first), else "New table". */
 export const tabLabel = (t: Tab, noun: string): string => (t.type === 'create' ? t.table.trim() || `New ${noun}` : t.name);
@@ -48,6 +50,7 @@ const rowsInfo = (from: number, n: number, total: string | null, ms: number) => 
 export const loadTable = (t: TableTab) => ws.track(fetchTable(t));
 async function fetchTable(t: TableTab) {
   const s = ++t.seq, name = t.name; // drops responses that arrive after a newer request for this tab
+  if (t.view === 'diagram') return void (t.info = ''); // TableDiagram loads its own (seq tells it to)
   t.info = 'Loading…';
   try {
     if (t.view !== 'data') {
@@ -112,9 +115,10 @@ class Workspace {
   curT = $derived(this.active?.type === 'table' ? this.active : undefined);
   cur = $derived(this.active?.type === 'query' ? this.active : undefined);
   curC = $derived(this.active?.type === 'create' ? this.active : undefined);
+  curD = $derived(this.active?.type === 'diagram' ? this.active : undefined);
   openNames = $derived(new Set(this.tabs.filter((t) => t.type === 'table').map((t) => t.name)));
   /** Tables with unsaved row changes in some tab. */
-  dirtyNames = $derived(new Set(this.tabs.flatMap((t) => (t.type !== 'create' && unsaved(t) ? [t.pending!.table] : []))));
+  dirtyNames = $derived(new Set(this.tabs.flatMap((t) => ((t.type === 'table' || t.type === 'query') && unsaved(t) ? [t.pending!.table] : []))));
   mongo = $derived(this.conn?.driver === 'mongodb'); // MongoDB speaks JSON, not SQL: same screens, different words
   noun = $derived(this.mongo ? 'collection' : 'table');
   prod = $derived(!!this.conn?.tags.includes('PROD'));
@@ -240,7 +244,7 @@ class Workspace {
         localStorage.setItem(`querydb.schema.${this.conn.id}`, name);
       }
       this.#loadInfo();
-      for (const t of this.tabs.filter((t) => t.type === 'table')) this.closeTab(t.id);
+      for (const t of this.tabs.filter((t) => t.type === 'table' || t.type === 'diagram')) this.closeTab(t.id);
       this.objs = [];
       this.filter = '';
       await this.loadObjects();
@@ -314,7 +318,7 @@ class Workspace {
   /** Closing a tab by hand: one with unsaved changes asks first. */
   askClose = async (id: number) => {
     const t = this.tabs.find((t) => t.id === id);
-    if (t && t.type !== 'create' && unsaved(t)) {
+    if (t && (t.type === 'table' || t.type === 'query') && unsaved(t)) {
       const ok = await ask(`${t.name} has unsaved changes (${summary(t.pending)}). Close it and discard them?`, { title: 'Unsaved changes', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Keep' });
       if (!ok) return;
     }
@@ -349,6 +353,14 @@ class Workspace {
     untitledName(this.noun, [...this.objs.map((o) => o.name), ...this.tabs.flatMap((t) => (t.type === 'create' ? [t.table] : []))]);
 
   /** Opens a New table tab, straight on its columns. */
+  /** The database diagram: its tab if open, else a new one. */
+  openDiagram = () => {
+    const open = this.tabs.find((t) => t.type === 'diagram');
+    if (open) return this.select(open.id);
+    this.tabs.push({ id: this.#nextId++, type: 'diagram', name: 'Diagram', seq: 0 });
+    this.tab = this.tabs[this.tabs.length - 1].id;
+  };
+
   newTable = () => {
     this.tabs.push({ id: this.#nextId++, type: 'create', table: this.untitled(), cols: this.seedColumns(), showSql: false });
     this.tab = this.tabs[this.tabs.length - 1].id;
@@ -368,6 +380,7 @@ class Workspace {
       this.loadObjects(),
       this.#loadInfo(), // picks up a version / TLS that didn't come through on open
       ...(this.curT ? [loadTable(this.curT)] : []),
+      ...(this.curD ? [Promise.resolve(this.curD.seq++)] : []),
     ]);
   };
 }

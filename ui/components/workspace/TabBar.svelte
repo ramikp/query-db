@@ -23,7 +23,7 @@
         <span class="tab" class:on={ws.tab === t.id} class:preview class:dirty>
           <button role="tab" aria-selected={ws.tab === t.id} title={dirty ? `${label} (unsaved changes)` : preview ? `${label} (preview: double-click to keep)` : label}
             onclick={() => ws.select(t.id)} ondblclick={() => ws.keep(t.id)} onauxclick={(ev) => ev.button === 1 && ws.askClose(t.id)}>
-            <Icon name={t.type === 'query' ? 'query' : t.type === 'create' ? 'tableAdd' : t.kind === 'view' ? 'eye' : 'table'} size={14} stroke={1.9} />
+            <Icon name={t.type === 'query' ? 'query' : t.type === 'create' ? 'tableAdd' : t.type === 'diagram' ? 'diagram' : t.kind === 'view' ? 'eye' : 'table'} size={14} stroke={1.9} />
             <span class="ellipsis">{label}</span>
           </button>
           <button class="x" onclick={() => ws.askClose(t.id)} aria-label="Close {label}" title="Close tab">
