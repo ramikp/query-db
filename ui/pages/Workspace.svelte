@@ -2,7 +2,7 @@
   // The workspace: a full-width toolbar (traffic lights, connection / database / new query, the path bar, lock / refresh /
   // history / theme) over two panels:
   // the sidebar (find + objects), the sheet (tabs, then the active pane) and, when open, the history panel.
-  // The path bar says where you are: type › TLS › name › database (tags at the right end), tinted with the connection's first tag colour
+  // The path bar says where you are: type › TLS › name › database › open tab (tags at the right end), tinted with the connection's first tag colour
   // (PROD reads red at a glance); it opens the connection details. Connection, database and new query are icons on
   // the left; the schema is picked in the sidebar footer. The window has no title bar
   // (core/tauri.conf.json: titleBarStyle Overlay), so the toolbar's empty space and the gaps drag the window.
@@ -10,7 +10,7 @@
   import { isMac, keys, mod } from '../lib/platform';
   import type { Conn } from '../lib/api';
   import { fileName, tagColor } from '../lib/kinds';
-  import { RO, ws } from '../lib/workspace.svelte';
+  import { RO, tabLabel, ws } from '../lib/workspace.svelte';
   import Badge from '../components/shared/Badge.svelte';
   import ThemeToggle from '../components/shared/ThemeToggle.svelte';
   import Icon from '../components/icons/Icon.svelte';
@@ -42,7 +42,8 @@
 
   const tint = $derived(conn.tags.length ? tagColor(conn.tags[0]) : 'var(--text-3)');
   const sqlite = $derived(conn.driver === 'sqlite');
-  // Path bar parts: type (with version) › TLS › name › database. Unknown ones are left out; the tags sit at the right end.
+  // Path bar parts: type (with version) › TLS › name › database › the open tab. Unknown ones are left out; the tags sit at the right end.
+  const here = $derived(ws.active ? tabLabel(ws.active, ws.noun) : null);
   const tls = $derived(
     sqlite ? 'Local file'
       : ws.info?.tls && ws.info.tls !== 'off' ? ws.info.tls
@@ -56,6 +57,7 @@
       tls,
       conn.name,
       db,
+      here,
     ].filter((p): p is string => !!p),
   );
   const address = $derived([...parts, ...conn.tags].join(', '));
@@ -101,7 +103,7 @@
       <button class="ghost" onclick={ws.newQuery} aria-label="New query" data-tip={keys('New query  ⌘T')}><Icon name="queryAdd" size={16} /></button>
     </div>
 
-    <!-- Where you are: type › TLS › name › database, then the tags at the right. Click for the connection details. -->
+    <!-- Where you are: type › TLS › name › database › open tab, then the tags at the right. Click for the connection details. -->
     <button class="path" style:--t={tint} onclick={() => (ws.showInfo = true)} aria-label="{address}. Connection details" data-tip={keys('Connection details  ⌘I')}>
       <span class="progress" class:on={ws.pending > 0} role="progressbar" aria-label="Loading" aria-hidden={ws.pending === 0}></span>
       <Badge kind={conn.kind} />
@@ -110,7 +112,7 @@
       {:else}
         {#each parts as p, i (i)}
           {#if i}<i aria-hidden="true">›</i>{/if}
-          <span class:strong={!!db && i === parts.length - 1}>{p}</span>
+          <span class:strong={!!(db || here) && i === parts.length - 1}>{p}</span>
         {/each}
       {/if}
       {#each conn.tags as t, i (t)}<b class="tag" class:first={i === 0} style:--t={tagColor(t)}>{t}</b>{/each}
