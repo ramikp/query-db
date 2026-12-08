@@ -1,5 +1,6 @@
 // Query history and saved queries, per connection, kept on this Mac (localStorage). Newest first.
-export type Hist = { sql: string; at: number; ok: boolean; info: string; ms?: number }; // at: unix seconds; ms: run time (absent on failures and older entries)
+// History holds SQL you ran in a query tab and SQL the app ran for you (grid edits, add row / column / index, new table, drop...).
+export type Hist = { sql: string; at: number; ok: boolean; info: string; ms?: number; what?: string }; // at: unix seconds; ms: run time (absent on failures and older entries); what: the change, e.g. "Edited row"
 
 const load = (key: string): Hist[] => {
   try {
@@ -23,9 +24,10 @@ export class QueryHistory {
     this.saved = load(this.#skey);
   }
 
-  remember(sql: string, ok: boolean, info: string, ms?: number) {
+  /** `what` marks a change the app made for you, e.g. "Edited row". */
+  remember(sql: string, ok: boolean, info: string, ms?: number, what?: string) {
     const h = this.history.filter((x) => x.sql !== sql); // a re-run moves to the top
-    this.history = [{ sql, at: now(), ok, info, ms }, ...h].slice(0, 100); // ponytail: last 100 only
+    this.history = [{ sql, at: now(), ok, info, ms, what }, ...h].slice(0, 100); // ponytail: last 100 only
     localStorage.setItem(this.#hkey, JSON.stringify(this.history));
   }
 

@@ -1,7 +1,8 @@
 <script lang="ts">
   // Add a column to a table: name, type, nullable, default.
-  import { api } from '../../lib/api';
-  import { addColumnSql, typesFor } from '../../lib/sql';
+  import { addColumnSql, defaultChoices, typeChoices, typeExample, typesFor } from '../../lib/sql';
+  import ChoicePicker from '../shared/ChoicePicker.svelte';
+  import { ws } from '../../lib/workspace.svelte';
   import Modal from '../shared/Modal.svelte';
 
   let { driver, table, onclose, ondone }: { driver: string; table: string; onclose: () => void; ondone: () => void } = $props();
@@ -14,7 +15,7 @@
   const sql = $derived(addColumnSql(driver, table, { name: name || 'column_name', type: type || 'text', nullable, dflt }));
 
   async function run() {
-    await api.runQuery(addColumnSql(driver, table, { name, type, nullable, dflt }), 0);
+    await ws.change('Added column', addColumnSql(driver, table, { name, type, nullable, dflt }));
     ondone();
   }
 </script>
@@ -26,15 +27,20 @@
     <!-- svelte-ignore a11y_autofocus -->
     <input class="mono" bind:value={name} placeholder="column_name" autofocus spellcheck="false" />
   </label>
-  <label class="field">
-    <span>Type</span>
-    <input class="mono" bind:value={type} list="ac-types" spellcheck="false" />
-    <datalist id="ac-types">{#each typesFor(driver) as t (t)}<option value={t}></option>{/each}</datalist>
-  </label>
-  <label class="field">
-    <span>Default</span>
-    <input class="mono" bind:value={dflt} placeholder="none, or e.g. 'free', 0, now()" spellcheck="false" />
-  </label>
+  <div class="two">
+    <div class="field">
+      <span>Type</span>
+      <ChoicePicker groups={typeChoices(driver)} bind:value={type} label="Type" custom="Custom type…" placeholder={typeExample(driver)} fallback={typesFor(driver)[0]} />
+    </div>
+    <div class="field">
+      <span>Default</span>
+      <ChoicePicker groups={defaultChoices(driver, type)} bind:value={dflt} label="Default" custom="Custom value…" placeholder="'pro', 42, an expression" />
+    </div>
+  </div>
   <label class="check"><input type="checkbox" bind:checked={nullable} /><span>Allow NULL</span></label>
   {#if !nullable && !dflt.trim()}<p class="muted">A NOT NULL column without a default fails if the table already has rows.</p>{/if}
 </Modal>
+
+<style>
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+</style>

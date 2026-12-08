@@ -9,7 +9,7 @@
   // Its state and actions live in lib/workspace.svelte.ts (`ws`); the components in components/workspace/ read it directly.
   import { isMac, keys, mod } from '../lib/platform';
   import type { Conn } from '../lib/api';
-  import { tagColor } from '../lib/kinds';
+  import { fileName, tagColor } from '../lib/kinds';
   import { RO, ws } from '../lib/workspace.svelte';
   import Badge from '../components/shared/Badge.svelte';
   import ThemeToggle from '../components/shared/ThemeToggle.svelte';
@@ -21,7 +21,7 @@
   import HistoryPanel from '../components/workspace/HistoryPanel.svelte';
   import InfoDialog from '../components/workspace/InfoDialog.svelte';
   import LockSwitch from '../components/workspace/LockSwitch.svelte';
-  import NewTableDialog from '../components/workspace/NewTableDialog.svelte';
+  import NewTablePane from '../components/workspace/NewTablePane.svelte';
   import QueryEditor from '../components/workspace/QueryEditor.svelte';
   import Sidebar from '../components/workspace/Sidebar.svelte';
   import TablePane from '../components/workspace/TablePane.svelte';
@@ -49,7 +49,7 @@
       : conn.driver === 'mongodb' && conn.srv ? 'TLS'
       : null,
   );
-  const db = $derived(sqlite ? (conn.database.split('/').pop() ?? conn.database) : ws.dbName);
+  const db = $derived(sqlite ? fileName(conn.database) : ws.dbName);
   const parts = $derived(
     [
       `${conn.kind || conn.driver}${ws.info?.version ? ` ${ws.info.version.split(' ')[0]}` : ''}`,
@@ -77,7 +77,7 @@
     y: () => (ws.histOpen = !ws.histOpen),
     '⇧h': () => onhome(),
     '⇧l': () => ws.toggleLock(),
-    '⇧n': () => !ws.readOnly && (ws.creating = true),
+    '⇧n': () => !ws.readOnly && ws.newTable(),
   };
   function onkeydown(e: KeyboardEvent) {
     if (!mod(e) || e.altKey || (isMac && e.ctrlKey) || document.querySelector('dialog[open]')) return;
@@ -118,7 +118,7 @@
     </button>
 
     <div class="group">
-      <button class="ghost" disabled={ws.readOnly} onclick={() => (ws.creating = true)} aria-label="New {ws.noun}" data-tip={ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
+      <button class="ghost" disabled={ws.readOnly} onclick={ws.newTable} aria-label="New {ws.noun}" data-tip={ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
       <button class="ghost" onclick={ws.refresh} aria-label="Refresh" aria-busy={ws.pending > 0} data-tip={keys('Refresh tables and data  ⌘R')} data-tip-pos="end"><Icon name="refresh" size={16} class={ws.pending > 0 ? 'spin' : ''} /></button>
       <button class="ghost" class:on={ws.histOpen} aria-expanded={ws.histOpen} aria-controls="hist-panel" aria-label="Query history" data-tip={keys('Query history  ⌘Y')} data-tip-pos="end"
         onclick={() => (ws.histOpen = !ws.histOpen)}><Icon name="history" size={16} /></button>
@@ -138,6 +138,8 @@
           {#key ws.curT.id}<TablePane />{/key}
         {:else if ws.cur}
           {#key ws.cur.id}<QueryEditor />{/key}
+        {:else if ws.curC}
+          {#key ws.curC.id}<NewTablePane />{/key}
         {:else}
           <EmptyState />
         {/if}
@@ -153,9 +155,6 @@
 {/if}
 {#if ws.pickingDb}<DatabaseDialog onclose={() => (ws.pickingDb = false)} />{/if}
 
-{#if ws.creating}
-  <NewTableDialog driver={conn.driver} onclose={() => (ws.creating = false)} oncreated={ws.created} />
-{/if}
 
 {#if ws.dropping}
   {@const d = ws.dropping}

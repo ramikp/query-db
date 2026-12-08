@@ -5,6 +5,7 @@
   import { api, errMsg, toCsv } from '../../lib/api';
   import { beautify, editableTable, highlight, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
   import { fmt, ws } from '../../lib/workspace.svelte';
+  import { fileName } from '../../lib/kinds';
   import Grid from '../shared/Grid.svelte';
   import Icon from '../icons/Icon.svelte';
 
@@ -174,7 +175,7 @@
       const path = await saveDialog({ title: 'Export to CSV', defaultPath: `${q.name.replace(/[^\w.-]+/g, '_')}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
       if (!path) return; // cancelled
       await api.saveText(path, toCsv(grid));
-      q.info = `Exported ${grid.rows.length.toLocaleString()} rows to ${path.split('/').pop()}`;
+      q.info = `Exported ${grid.rows.length.toLocaleString()} rows to ${fileName(path)}`;
     } catch (e) {
       q.info = `Export failed: ${errMsg(e)}`;
     }
@@ -262,7 +263,7 @@
     </div>
   </div>
 {:else if q.res}
-  <Grid grid={q.res} table={q.edit?.at === at ? q.edit.table : undefined} />
+  <Grid grid={q.res} table={q.edit?.at === at ? q.edit.table : undefined} host={q} />
 {:else}
   <div class="blank">Results appear here</div>
 {/if}

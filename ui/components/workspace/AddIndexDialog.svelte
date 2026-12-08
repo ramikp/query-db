@@ -2,6 +2,7 @@
   // Create an index: pick columns (in order), unique or not. The name fills itself in until you type one.
   import { api, errMsg } from '../../lib/api';
   import { createIndexSql } from '../../lib/sql';
+  import { ws } from '../../lib/workspace.svelte';
   import Modal from '../shared/Modal.svelte';
 
   let { driver, table, onclose, ondone }: { driver: string; table: string; onclose: () => void; ondone: () => void } = $props();
@@ -20,7 +21,7 @@
   const toggle = (c: string) => (picked = picked.includes(c) ? picked.filter((x) => x !== c) : [...picked, c]);
 
   async function run() {
-    await api.runQuery(createIndexSql(driver, table, name, picked, unique), 0);
+    await ws.change('Created index', createIndexSql(driver, table, name, picked, unique));
     ondone();
   }
 </script>
