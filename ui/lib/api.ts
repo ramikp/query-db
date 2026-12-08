@@ -70,6 +70,7 @@ export const api = {
   runQuery: (sql: string, limit: number, run?: string) => invoke<Page>('run_query', { sql, limit, run }),
   cancelQuery: (run: string) => invoke<void>('cancel_query', { run }),
   saveText: (path: string, text: string) => invoke<void>('save_text', { path, text }),
+  saveBytes: (path: string, data: Uint8Array) => invoke<void>('save_bytes', { path, data: Array.from(data) }),
 };
 
 export const errMsg = (e: unknown): string =>

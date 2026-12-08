@@ -1,12 +1,17 @@
 <script lang="ts">
   // Draws a diagram (lib/diagram.ts lays it out): table boxes, a curve per foreign key column, zoom in the corner.
   // Hovering a table brings out its lines; clicking a table's name calls onopen. ⌘ + wheel or the buttons zoom.
+  // Export saves the whole diagram as PNG (twice its size) or SVG, in the theme's colours.
   import { untrack } from 'svelte';
-  import { HEAD, ROW, W, type Layout } from '../../lib/diagram';
+  import { save as saveDialog } from '@tauri-apps/plugin-dialog';
+  import { api, errMsg } from '../../lib/api';
+  import { HEAD, ROW, W, svgToPng, toSvg, type Layout } from '../../lib/diagram';
+  import { fileName } from '../../lib/kinds';
   import Icon from '../icons/Icon.svelte';
 
-  let { shape, onopen, fit = false, hint = '' }: {
+  let { shape, name, onopen, fit = false, hint = '' }: {
     shape: Layout;
+    name: string; // the exported file's suggested name, without extension
     onopen: (table: string) => void;
     fit?: boolean; // start zoomed out to fit the pane
     hint?: string; // a line at the bottom (e.g. "No foreign keys")
@@ -24,6 +29,39 @@
 
   let hot = $state<string | null>(null); // the hovered table
   const near = $derived(hot ? new Set(shape.links.flatMap((l) => (l.from === hot || l.to === hot ? [l.from, l.to] : [])).concat(hot)) : null);
+
+  let exporting = $state(false);
+  let note = $state(''); // the last export's outcome, shown for a moment
+  let noteTimer: ReturnType<typeof setTimeout>;
+  const say = (s: string) => {
+    note = s;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => (note = ''), 4000);
+  };
+
+  async function exportImage() {
+    const path = await saveDialog({
+      title: 'Export diagram',
+      defaultPath: `${name.replace(/[^\w.-]+/g, '_')}.png`,
+      filters: [{ name: 'PNG image', extensions: ['png'] }, { name: 'SVG image', extensions: ['svg'] }],
+    });
+    if (!path || !canvas) return; // cancelled
+    exporting = true;
+    try {
+      const css = getComputedStyle(canvas), v = (n: string) => css.getPropertyValue(n).trim();
+      const svg = toSvg(shape, {
+        bg: v('--sunken'), surface: v('--surface'), head: v('--sunken'), mainHead: v('--accent-soft'), border: v('--border'),
+        soft: v('--border-soft'), text: v('--text'), muted: v('--text-3'), accent: v('--accent'), line: v('--text-3'), pk: '#c27803',
+      });
+      if (/\.svg$/i.test(path)) await api.saveText(path, svg);
+      else await api.saveBytes(/\.png$/i.test(path) ? path : `${path}.png`, await svgToPng(svg, shape.w, shape.h));
+      say(`Exported to ${fileName(path)}`);
+    } catch (e) {
+      say(`Export failed: ${errMsg(e)}`);
+    } finally {
+      exporting = false;
+    }
+  }
 
   function onwheel(ev: WheelEvent) {
     if (!ev.metaKey && !ev.ctrlKey) return; // pinch-zoom on a trackpad comes as ctrl + wheel
@@ -67,13 +105,14 @@
     {/each}
   </div>
 </div>
-<div class="zoom" role="group" aria-label="Zoom">
+<div class="zoom" role="group" aria-label="Export and zoom">
+  <button class="export" onclick={exportImage} disabled={exporting} title="Export as PNG or SVG"><Icon name="download" size={13} stroke={2.2} />{exporting ? 'Exporting…' : 'Export'}</button>
   <button onclick={() => setZoom(zoom / 1.2)} aria-label="Zoom out" disabled={zoom <= MIN}>−</button>
   <button class="pct" onclick={() => (zoom = 1)} aria-label="Actual size" title="Actual size">{Math.round(zoom * 100)}%</button>
   <button onclick={() => setZoom(zoom * 1.2)} aria-label="Zoom in" disabled={zoom >= MAX}><Icon name="plus" size={12} stroke={2.4} /></button>
   <button class="fit" onclick={fitZoom} aria-label="Fit to the pane" title="Fit">Fit</button>
 </div>
-{#if hint}<p class="hint">{hint}</p>{/if}
+{#if note}<p class="hint note" role="status">{note}</p>{:else if hint}<p class="hint">{hint}</p>{/if}
 
 <style>
   /* dotted paper */
@@ -122,6 +161,8 @@
   .zoom button { display: grid; place-items: center; min-width: 30px; height: 28px; padding: 0 8px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
   .zoom button:hover:not(:disabled) { background: var(--hover); }
   .zoom button:disabled { opacity: 0.4; cursor: default; }
+  .zoom .export { display: flex; align-items: center; white-space: nowrap; gap: 6px; padding: 0 12px; border-right: 1px solid var(--border-soft); font-size: 12px; }
+  .hint.note { padding: 5px 12px; border-radius: 999px; background: var(--surface); box-shadow: 0 2px 8px -4px rgba(0, 0, 0, 0.3); color: var(--text-2); }
   .zoom .fit { border-left: 1px solid var(--border-soft); font-size: 11.5px; color: var(--text-2); }
   .zoom .pct { min-width: 48px; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .hint { position: absolute; left: 50%; bottom: 18px; margin: 0; transform: translateX(-50%); font-size: 12px; color: var(--text-3); }
