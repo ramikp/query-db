@@ -174,6 +174,12 @@ pub(crate) fn save_text(path: String, text: String) -> R<()> {
     std::fs::write(path, text).map_err(|e| e.to_string())
 }
 
+/// Writes a binary export (a diagram's PNG) to the path the user picked in the save dialog.
+#[tauri::command]
+pub(crate) fn save_bytes(path: String, data: Vec<u8>) -> R<()> {
+    std::fs::write(path, data).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub(crate) async fn objects(state: State<'_, Active>) -> R<Grid> {
     active(&state)?.objects().await

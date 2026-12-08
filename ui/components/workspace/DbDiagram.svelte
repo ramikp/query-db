@@ -52,7 +52,7 @@
   {#if err}
     <div class="error sel-text">{err}</div>
   {:else if shape}
-    <DiagramCanvas {shape} onopen={open} fit hint={shape.boxes.length ? '' : 'No tables yet.'} />
+    <DiagramCanvas {shape} name="{ws.dbName ?? ws.conn.name}-diagram" onopen={open} fit hint={shape.boxes.length ? '' : 'No tables yet.'} />
   {/if}
 </div>
 <footer>

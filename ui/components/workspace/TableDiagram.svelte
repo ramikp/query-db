@@ -47,7 +47,7 @@
   {#if err}
     <div class="error sel-text">{err}</div>
   {:else if shape}
-    <DiagramCanvas {shape} onopen={open} hint={shape.boxes.length === 1 ? `No foreign keys to or from ${table}.` : ''} />
+    <DiagramCanvas {shape} name="{table}-diagram" onopen={open} hint={shape.boxes.length === 1 ? `No foreign keys to or from ${table}.` : ''} />
   {/if}
 </div>
 

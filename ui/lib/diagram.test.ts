@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { columnsByTable, foreignKeysSql, layout, layoutAll, type Col, type Fk } from './diagram';
+import { columnsByTable, foreignKeysSql, layout, layoutAll, toSvg, type Col, type Fk } from './diagram';
 
 const col = (name: string, pk = false): Col => ({ name, type: 'int', pk, fk: false });
 
@@ -53,4 +53,13 @@ test('columnsByTable', () => {
   const c = columnsByTable(g, [['t', 'u', 'v', 'x']]);
   expect(c.t.map((k) => [k.name, k.pk, k.fk])).toEqual([['id', true, false], ['u', false, true]]);
   expect(Object.keys(c)).toEqual(['t', 'v']);
+});
+
+test('toSvg', () => {
+  const l = layout('a<b', [], { 'a<b': [col('id', true)] });
+  const p = { bg: '#f', surface: '#f', head: '#e', mainHead: '#d', border: '#c', soft: '#c', text: '#0', muted: '#6', accent: '#00f', line: '#9', pk: '#c70' };
+  const svg = toSvg(l, p);
+  expect(svg.startsWith('<svg')).toBe(true);
+  expect(svg).toContain('a&lt;b');
+  expect(svg).toContain('>PK<');
 });

@@ -211,3 +211,69 @@ export function layoutAll(fks: Fk[], cols: Record<string, Col[]>): Layout {
   }
   return { boxes, links, w: Math.max(x - GAP_X + PAD + 60, PAD * 2 + W), h: Math.max(PAD * 2, ...boxes.map((b) => b.y + b.h + PAD)) };
 }
+
+/** The colours an exported image is drawn in (the theme's, read when exporting). */
+export type Palette = { bg: string; surface: string; head: string; mainHead: string; border: string; soft: string; text: string; muted: string; accent: string; line: string; pk: string };
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** A standalone SVG of a diagram: what the canvas shows, without the zoom controls. */
+export function toSvg(shape: Layout, c: Palette): string {
+  const out = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${shape.w}" height="${shape.h}" viewBox="0 0 ${shape.w} ${shape.h}" font-family="-apple-system, 'Segoe UI', system-ui, sans-serif" font-size="12">`,
+    `<rect width="100%" height="100%" fill="${c.bg}"/>`,
+  ];
+  for (const l of shape.links)
+    out.push(
+      `<path d="${l.d}" fill="none" stroke="${c.line}" stroke-width="1.5"/>`,
+      `<circle cx="${l.a[0]}" cy="${l.a[1]}" r="3.5" fill="${c.accent}"/>`,
+      `<circle cx="${l.b[0]}" cy="${l.b[1]}" r="3.5" fill="${c.surface}" stroke="${c.line}" stroke-width="1.5"/>`,
+    );
+  for (const b of shape.boxes) {
+    const id = `clip${shape.boxes.indexOf(b)}`;
+    out.push(
+      `<clipPath id="${id}"><rect x="${b.x}" y="${b.y}" width="${W}" height="${b.h}" rx="10"/></clipPath>`,
+      `<g clip-path="url(#${id})">`,
+      `<rect x="${b.x}" y="${b.y}" width="${W}" height="${b.h}" fill="${c.surface}"/>`,
+      `<rect x="${b.x}" y="${b.y}" width="${W}" height="${HEAD}" fill="${b.main ? c.mainHead : c.head}"/>`,
+      `<line x1="${b.x}" y1="${b.y + HEAD}" x2="${b.x + W}" y2="${b.y + HEAD}" stroke="${c.soft}"/>`,
+      `<text x="${b.x + 12}" y="${b.y + HEAD / 2 + 4}" font-weight="650" fill="${c.text}">${esc(cut(b.name, 30))}</text>`,
+    );
+    b.cols.forEach((col, i) => {
+      const y = b.y + HEAD + i * ROW;
+      if (i) out.push(`<line x1="${b.x}" y1="${y}" x2="${b.x + W}" y2="${y}" stroke="${c.soft}"/>`);
+      const mark = col.pk ? 'PK' : col.fk ? 'FK' : '';
+      if (mark) out.push(`<text x="${b.x + 12}" y="${y + ROW / 2 + 3.5}" font-size="9.5" font-weight="700" fill="${col.pk ? c.pk : c.accent}">${mark}</text>`);
+      out.push(
+        `<text x="${b.x + 38}" y="${y + ROW / 2 + 4}" fill="${c.text}">${esc(cut(col.name, 20))}</text>`,
+        `<text x="${b.x + W - 12}" y="${y + ROW / 2 + 4}" text-anchor="end" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11" fill="${c.muted}">${esc(cut(col.type, 14))}</text>`,
+      );
+    });
+    out.push('</g>', `<rect x="${b.x + 0.5}" y="${b.y + 0.5}" width="${W - 1}" height="${b.h - 1}" rx="10" fill="none" stroke="${b.main ? c.accent : c.border}" stroke-width="${b.main ? 1.5 : 1}"/>`);
+  }
+  out.push('</svg>');
+  return out.join('\n');
+}
+
+/** An SVG drawn into a PNG, `scale` times its size (less if that's over what a canvas can hold). */
+export async function svgToPng(svg: string, w: number, h: number, scale = 2): Promise<Uint8Array> {
+  const s = Math.max(0.25, Math.min(scale, 16000 / Math.max(w, h), Math.sqrt(120_000_000 / (w * h))));
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * s);
+    canvas.height = Math.round(h * s);
+    const g = canvas.getContext('2d')!;
+    g.scale(s, s);
+    g.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+    if (!blob) throw new Error('The diagram is too large to export as PNG. Try SVG instead.');
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
