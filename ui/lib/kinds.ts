@@ -99,6 +99,19 @@ export const kindColor = (k: Kind): string => (k.logo ? `#${k.logo.hex}` : TINT[
 /** Server part of the address (SRV: a DNS seed list, so no port). Not for SQLite. */
 export const hostPort = (c: Conn): string => (c.srv ? c.host : `${c.host || 'localhost'}:${c.port || kindOf(c.kind).port}`);
 
+/** Last part of a file path, for either separator (Windows paths from the file picker use \). */
+export const fileName = (path: string): string => path.split(/[\\/]/).pop() || path;
+
+/** A SQLite file's name for a connection: the file name without its extension (chinook.db → chinook). */
+export const fileTitle = (path: string): string => fileName(path).replace(/\.[^.]+$/, '') || fileName(path);
+
+/**
+ * The better name for a SQLite connection that "Open file" named after its whole path (before Windows paths
+ * were split on \), or null when its name is fine. Only that exact old name is changed: a name you chose stays.
+ */
+export const repairedName = (c: { driver: string; name: string; database: string }): string | null =>
+  c.driver === 'sqlite' && /[\\/]/.test(c.name) && c.name === c.database.replace(/\.[^.\\/]+$/, '') ? fileTitle(c.database) : null;
+
 /** Short address shown on cards and in the toolbar. */
 export const address = (c: Conn): string =>
   c.driver === 'sqlite' ? c.database : `${hostPort(c)}${c.database ? '/' + c.database : ''}`;
@@ -138,7 +151,7 @@ export function parseUrl(raw: string): Prefill | null {
   const empty = { host: '', port: '', user: '', password: '', srv: false };
   if (/^sqlite:/i.test(s) || (!s.includes('://') && /\.(sqlite3?|db|db3)$/i.test(s))) {
     const database = s.replace(/^sqlite:(\/\/)?/i, '');
-    return { kind: 'SQLite', name: database.split('/').pop()!.replace(/\.[^.]+$/, ''), database, ...empty };
+    return { kind: 'SQLite', name: fileTitle(database), database, ...empty };
   }
   let u: URL;
   try {
