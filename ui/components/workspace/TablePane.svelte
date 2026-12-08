@@ -7,18 +7,20 @@
   import AddColumnDialog from './AddColumnDialog.svelte';
   import AddIndexDialog from './AddIndexDialog.svelte';
   import AddRowDialog from './AddRowDialog.svelte';
+  import TableDiagram from './TableDiagram.svelte';
 
   const t = $derived(ws.curT!); // only shown while a table tab is active
   const driver = $derived(ws.conn.driver);
 
-  const VIEWS: [View, string][] = [['data', 'Data'], ['structure', 'Structure'], ['indexes', 'Indexes']];
+  const VIEWS: [View, string][] = [['data', 'Data'], ['structure', 'Structure'], ['indexes', 'Indexes'], ['diagram', 'Diagram']];
   let adding = $state<'' | 'row' | 'column' | 'index'>('');
   // What the footer's Add button adds in this view, and its label; none on views and Mongo structure.
   const add = $derived<[typeof adding, string] | null>(
     t.kind === 'view' ? null
     : t.view === 'data' ? ['row', ws.mongo ? 'document' : 'row']
     : t.view === 'structure' ? (ws.mongo ? null : ['column', 'column'])
-    : ['index', 'index'],
+    : t.view === 'indexes' ? ['index', 'index']
+    : null,
   );
 
   // Data view of a SQL table: new rows are typed into the grid; MongoDB documents keep the dialog (any JSON shape).
@@ -53,7 +55,9 @@
   }
 </script>
 
-{#if t.err}
+{#if t.view === 'diagram'}
+  <TableDiagram table={t.name} seq={t.seq} />
+{:else if t.err}
   <div class="error sel-text">{t.err}</div>
 {:else if t.res}
   <Grid grid={t.res} types={t.view === 'data' ? (t.types ?? {}) : {}} structure={t.view === 'structure'} table={inline ? t.name : undefined}
@@ -68,7 +72,7 @@
         data-tip="{prefs.rowNumbers ? 'Hide' : 'Show'} row numbers" data-tip-pos="start" onclick={toggleRowNumbers}>#</button>
     <div class="seg" role="group" aria-label="View">
       {#each VIEWS as [v, label] (v)}
-        {#if v !== 'indexes' || t.kind !== 'view'}
+        {#if (v !== 'indexes' || t.kind !== 'view') && (v !== 'diagram' || !ws.mongo)}
           <button class:on={t.view === v} aria-pressed={t.view === v} onclick={() => setView(v)}>{label}</button>
         {/if}
       {/each}

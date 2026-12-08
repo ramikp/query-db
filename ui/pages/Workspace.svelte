@@ -21,6 +21,7 @@
   import HistoryPanel from '../components/workspace/HistoryPanel.svelte';
   import InfoDialog from '../components/workspace/InfoDialog.svelte';
   import LockSwitch from '../components/workspace/LockSwitch.svelte';
+  import DbDiagram from '../components/workspace/DbDiagram.svelte';
   import NewTablePane from '../components/workspace/NewTablePane.svelte';
   import QueryEditor from '../components/workspace/QueryEditor.svelte';
   import Sidebar from '../components/workspace/Sidebar.svelte';
@@ -80,6 +81,7 @@
     '⇧h': () => onhome(),
     '⇧l': () => ws.toggleLock(),
     '⇧n': () => !ws.readOnly && ws.newTable(),
+    e: () => !ws.mongo && ws.openDiagram(), // E for entity-relationship
   };
   function onkeydown(e: KeyboardEvent) {
     if (!mod(e) || e.altKey || (isMac && e.ctrlKey) || document.querySelector('dialog[open]')) return;
@@ -121,6 +123,7 @@
 
     <div class="group">
       <button class="ghost" disabled={ws.readOnly} onclick={ws.newTable} aria-label="New {ws.noun}" data-tip={ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
+      <button class="ghost" class:on={!!ws.curD} disabled={ws.mongo} onclick={ws.openDiagram} aria-label="Database diagram" data-tip={ws.mongo ? 'No diagram: MongoDB has no foreign keys' : keys('Database diagram  ⌘E')} data-tip-pos="end"><Icon name="diagram" size={16} /></button>
       <button class="ghost" onclick={ws.refresh} aria-label="Refresh" aria-busy={ws.pending > 0} data-tip={keys('Refresh tables and data  ⌘R')} data-tip-pos="end"><Icon name="refresh" size={16} class={ws.pending > 0 ? 'spin' : ''} /></button>
       <button class="ghost" class:on={ws.histOpen} aria-expanded={ws.histOpen} aria-controls="hist-panel" aria-label="Query history" data-tip={keys('Query history  ⌘Y')} data-tip-pos="end"
         onclick={() => (ws.histOpen = !ws.histOpen)}><Icon name="history" size={16} /></button>
@@ -142,6 +145,8 @@
           {#key ws.cur.id}<QueryEditor />{/key}
         {:else if ws.curC}
           {#key ws.curC.id}<NewTablePane />{/key}
+        {:else if ws.curD}
+          {#key ws.curD.id}<DbDiagram />{/key}
         {:else}
           <EmptyState />
         {/if}
@@ -175,7 +180,7 @@
   /* Every pill in the toolbar (icon groups and the path bar) is exactly --bar tall. */
   .top { --bar: 34px; --edge: color-mix(in srgb, var(--text-3) 28%, var(--border)); } /* one border strength for all pills, so they read the same height */
   .group { flex: none; display: flex; align-items: center; gap: 1px; height: var(--bar); padding: 2px; border: 1px solid var(--edge); border-radius: 999px; background: var(--surface); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03); }
-  /* Pills: sidebar, connection | lock, database, new query | new table, refresh, history | theme. */
+  /* Pills: sidebar, connection | lock, database, new query | new table, diagram, refresh, history | theme. */
   .ghost { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text-2); cursor: pointer; }
   .ghost:hover, .ghost.on { background: var(--hover); color: var(--text); }
 
