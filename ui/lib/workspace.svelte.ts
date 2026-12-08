@@ -278,8 +278,10 @@ class Workspace {
     this.focusTick++;
   };
 
-  /** Opens a past query: in the current query tab if it's empty, otherwise in a new one. */
+  /** Opens a past query: the query tab that already holds it, else the current query tab if it's empty, else a new one. */
   reopen = (sql: string) => {
+    const open = this.tabs.find((t) => t.type === 'query' && t.sql.trim() === sql.trim());
+    if (open) return this.select(open.id);
     if (!(this.cur && !this.cur.sql.trim())) this.newQuery();
     if (this.cur) this.cur.sql = sql;
     this.focusTick++;
