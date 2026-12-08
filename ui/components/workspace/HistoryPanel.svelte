@@ -1,6 +1,7 @@
 <script lang="ts">
   // Query history / saved queries: a panel docked right of the sheet (the header's history button toggles it, and it stays
   // open while you work). Search, grouped by day, star to save, click to reopen in a query tab.
+  // History also lists what the app ran for you (grid edits, dialogs, new tables), labelled with the change.
   import type { Hist } from '../../lib/history.svelte';
   import { ws } from '../../lib/workspace.svelte';
   import { dayLabel } from '../../lib/kinds';
@@ -11,12 +12,14 @@
 
   let q = $state('');
   let tab = $state<'history' | 'saved'>('history');
+  const list = $derived(tab === 'history' ? hist.history : hist.saved);
 
   /** Filtered by the search, grouped per day (Today, Yesterday, then DD-MM-YYYY) (newest first). */
   const days = $derived.by(() => {
     const out: { day: string; items: Hist[] }[] = [];
-    for (const h of tab === 'history' ? hist.history : hist.saved) {
-      if (q && !h.sql.toLowerCase().includes(q.toLowerCase())) continue;
+    for (const h of list) {
+      if (q && !`${h.sql}
+${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
       const day = dayLabel(h.at);
       if (out.at(-1)?.day !== day) out.push({ day, items: [] });
       out.at(-1)!.items.push(h);
@@ -34,7 +37,7 @@
       <button role="tab" aria-selected={tab === 'saved'} class:on={tab === 'saved'} onclick={() => (tab = 'saved')}>Saved <span>{hist.saved.length}</span></button>
     </div>
     <span class="gap"></span>
-    {#if tab === 'history' && hist.history.length}<button class="clear" onclick={() => hist.clear()}>Clear</button>{/if}
+    {#if tab === 'history' && list.length}<button class="clear" onclick={() => hist.clear()}>Clear</button>{/if}
     <button class="x" onclick={() => (ws.histOpen = false)} aria-label="Close history" data-tip="Close" data-tip-pos="end"><Icon name="close" stroke={2.2} /></button>
   </div>
   <label class="search">
@@ -50,8 +53,9 @@
         {@const star = hist.isSaved(h.sql)}
         <div class="row">
           <button class="item" onclick={() => ws.reopen(h.sql)} title="Open in a query tab">
-            <span class="meta">{when(h.at)}{#if h.ms != null} · {h.ms} ms{/if}</span>
+            <span class="meta">{when(h.at)}{#if h.what} · <b class:bad={!h.ok}>{h.what}</b>{/if}{#if h.ms != null} · {h.ms} ms{/if}</span>
             <code class="mono sql">{@html highlight(h.sql)}</code>
+            {#if h.what}<span class="info" class:bad={!h.ok}>{h.ok ? h.info : `Failed: ${h.info}`}</span>{/if}
           </button>
           <button class="star" class:on={star} aria-pressed={star} aria-label={star ? 'Remove from saved' : 'Save query'} data-tip={star ? 'Unsave' : 'Save'} data-tip-pos="end" onclick={() => hist.toggleSave(h)}>
             <Icon name={star ? 'starSolid' : 'star'} />
@@ -114,6 +118,9 @@
   .row + .row::before { content: ''; position: absolute; top: 0; left: 8px; right: 8px; border-top: 1px solid var(--border-soft); }
   .row:hover::before, .row:hover + .row::before { opacity: 0; } /* hide the lines touching the hovered row */
   .meta { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .meta b { font-weight: 600; color: var(--text-2); }
+  .info { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta b.bad, .info.bad { color: var(--danger); }
   .sql {
     display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
     font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;

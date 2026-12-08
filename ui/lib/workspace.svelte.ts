@@ -2,8 +2,11 @@
 // One workspace is open at a time: the page calls ws.open(conn) when it mounts.
 import { api, errMsg, type Conn, type Grid as G } from './api';
 import { QueryHistory } from './history.svelte';
+import { counts, summary, type Pending } from './pending';
+import { ask } from '@tauri-apps/plugin-dialog';
+import { prefs } from './prefs.svelte';
+import { idColumn, nextColumnName, typesFor, untitledName, type TableColumn } from './sql';
 
-export const LIMIT = 200; // rows per page when browsing a table
 export const RO = 'Read-only: unlock in the header to change';
 
 export type Obj = { name: string; kind: string };
@@ -13,15 +16,34 @@ export type Choice = { current: string | null; all: string[] }; // databases or 
 export interface TableTab {
   id: number; type: 'table'; name: string; kind: string;
   preview: boolean; // single-click tab: the next single click reuses it; double-click keeps it
-  view: View; more: boolean; loadingMore: boolean; // more: rows left to load as you scroll
+  view: View; page: number; more: boolean; // Data view: page shown (from 0, prefs.pageSize rows each); more: a next page exists
   res: G | null; total: string | null; err: string; info: string;
   types: Record<string, string> | null; seq: number;
+  pending?: Pending | null; // unsaved row changes (Data view), kept until saved or discarded
 }
-export interface QueryTab { id: number; type: 'query'; name: string; sql: string; res: G | null; err: string; info: string; running: boolean; run?: string; edit?: { table: string; at: string } } // edit: where the result's cells can be changed
-export type Tab = TableTab | QueryTab;
+export interface QueryTab { id: number; type: 'query'; name: string; sql: string; res: G | null; err: string; info: string; running: boolean; run?: string; edit?: { table: string; at: string }; pending?: Pending | null } // edit: where the result's cells can be changed; pending: unsaved changes to them
+/** A New table tab: the form's state lives here, so it survives switching tabs or connections. */
+export interface CreateTab {
+  id: number; type: 'create';
+  table: string; // the new table's name (the tab shows it)
+  cols: TableColumn[];
+  showSql: boolean;
+}
+export type Tab = TableTab | QueryTab | CreateTab;
+
+/** How many unsaved row changes a tab holds. */
+export const unsaved = (t: Tab) => (t.type === 'create' ? 0 : counts(t.pending).all);
+
+/** A tab's label: a create tab shows the name being typed (untitled_table_1 at first), else "New table". */
+export const tabLabel = (t: Tab, noun: string): string => (t.type === 'create' ? t.table.trim() || `New ${noun}` : t.name);
 
 export const fmt = (n: string | number | null | undefined) => (n == null || n === '' || isNaN(+n) ? (n ?? '?') : (+n).toLocaleString());
-const rowsInfo = (n: number, total: string | null, ms: number) => `${n && total && +total > n ? `${fmt(n)} of ` : ''}${fmt(total ?? n)} rows · ${ms} ms`;
+/** "1–200 of 5,000 rows · 12 ms": the range is shown once there is more than one page. */
+const rowsInfo = (from: number, n: number, total: string | null, ms: number) => {
+  const all = total ?? (from === 0 ? String(n) : null);
+  const range = n && (from > 0 || (all !== null && +all > n)) ? `${fmt(from + 1)}–${fmt(from + n)} of ` : '';
+  return `${range}${all === null ? 'many' : fmt(all)} rows · ${ms} ms`;
+};
 
 export const loadTable = (t: TableTab) => ws.track(fetchTable(t));
 async function fetchTable(t: TableTab) {
@@ -34,14 +56,16 @@ async function fetchTable(t: TableTab) {
       t.res = grid;
       t.info = '';
     } else {
-      // Column types come from the structure, once per tab.
-      const [p, st] = await Promise.all([api.tableData(name, LIMIT, 0), t.types ? null : api.structure(name).catch(() => null)]);
+      // Column types come from the structure, once per tab. The total comes with the first page only, so it's kept.
+      const size = prefs.pageSize, from = t.page * size;
+      const [p, st] = await Promise.all([api.tableData(name, size, from), t.types ? null : api.structure(name).catch(() => null)]);
       if (s !== t.seq) return;
       if (st) t.types = Object.fromEntries(st.rows.map((r) => [r[0] ?? '', r[1] ?? '']));
+      const n = p.grid.rows.length;
+      if (from === 0) t.total = p.total ?? (n < size ? String(n) : null); // no count: a full page means maybe more
       t.res = p.grid;
-      t.total = p.total;
-      t.more = p.grid.rows.length === LIMIT;
-      t.info = rowsInfo(p.grid.rows.length, p.total, p.ms);
+      t.more = t.total !== null ? from + n < +t.total : n === size;
+      t.info = rowsInfo(from, n, t.total, p.ms);
     }
     t.err = '';
   } catch (e) {
@@ -51,27 +75,14 @@ async function fetchTable(t: TableTab) {
   }
 }
 
-/** Infinite scroll: the next LIMIT rows, appended. Dropped if the tab reloaded meanwhile. */
-export const loadMore = (t: TableTab) => ws.track(fetchMore(t));
-async function fetchMore(t: TableTab) {
-  if (!t.more || t.loadingMore || !t.res || t.view !== 'data') return;
-  const s = t.seq, grid = t.res;
-  t.loadingMore = true;
-  try {
-    const p = await api.tableData(t.name, LIMIT, grid.rows.length);
-    if (s !== t.seq) return;
-    grid.rows.push(...p.grid.rows);
-    t.more = p.grid.rows.length === LIMIT;
-    t.info = rowsInfo(grid.rows.length, t.total, p.ms);
-  } catch (e) {
-    if (s === t.seq) t.info = `Could not load more rows: ${errMsg(e)}`;
-  } finally {
-    t.loadingMore = false;
-  }
+/** Data view: shows page `page` (from 0). */
+export function goToPage(t: TableTab, page: number) {
+  t.page = Math.max(0, page);
+  loadTable(t);
 }
 
 /** A table tab's fields for showing `o` afresh. */
-const blank = (o: Obj) => ({ name: o.name, kind: o.kind, view: 'data' as View, more: false, loadingMore: false, res: null, total: null, err: '', info: '', types: null });
+const blank = (o: Obj) => ({ name: o.name, kind: o.kind, view: 'data' as View, page: 0, more: false, res: null, total: null, err: '', info: '', types: null });
 
 class Workspace {
   conn = $state.raw<Conn>(null!);
@@ -90,7 +101,6 @@ class Workspace {
   showInfo = $state(false);
   pickingDb = $state(false); // Open database dialog
   histOpen = $state(localStorage.getItem('querydb.history') === 'open'); // docked panel: stays open across connections and launches
-  creating = $state(false); // New table
   dropping = $state<Obj | null>(null);
   // Focus requests: the editor / find box focus themselves when these change.
   pending = $state(0); // requests in flight: the progress line under the tabs shows while > 0
@@ -101,7 +111,10 @@ class Workspace {
   active = $derived(this.tabs.find((t) => t.id === this.tab));
   curT = $derived(this.active?.type === 'table' ? this.active : undefined);
   cur = $derived(this.active?.type === 'query' ? this.active : undefined);
+  curC = $derived(this.active?.type === 'create' ? this.active : undefined);
   openNames = $derived(new Set(this.tabs.filter((t) => t.type === 'table').map((t) => t.name)));
+  /** Tables with unsaved row changes in some tab. */
+  dirtyNames = $derived(new Set(this.tabs.flatMap((t) => (t.type !== 'create' && unsaved(t) ? [t.pending!.table] : []))));
   mongo = $derived(this.conn?.driver === 'mongodb'); // MongoDB speaks JSON, not SQL: same screens, different words
   noun = $derived(this.mongo ? 'collection' : 'table');
   prod = $derived(!!this.conn?.tags.includes('PROD'));
@@ -125,7 +138,7 @@ class Workspace {
   open(conn: Conn) {
     if (this.conn) this.#kept.set(this.conn.id, this.snapshot());
     this.#gen++;
-    const panels = { status: '', showInfo: false, pickingDb: false, creating: false, dropping: null, findTick: 0, locking: false };
+    const panels = { status: '', showInfo: false, pickingDb: false, dropping: null, findTick: 0, locking: false };
     const kept = this.#kept.get(conn.id);
     if (kept) {
       const { queryNo, ...rest } = kept;
@@ -272,6 +285,20 @@ class Workspace {
     this.focusTick++;
   };
 
+  /** Runs SQL the app wrote for you (a grid edit, a dialog, a new table) and logs it in history, failed or not. */
+  change = async (what: string, sql: string) => {
+    const hist = this.hist; // the connection it ran on, even if you switch away meanwhile
+    try {
+      const p = await api.runQuery(sql, 0);
+      const n = p.grid.affected;
+      hist.remember(sql, true, n ? `${n} row${n === 1 ? '' : 's'} affected` : 'Done', p.ms, what); // DDL reports 0
+      return p;
+    } catch (err) {
+      hist.remember(sql, false, errMsg(err).split('\n')[0], undefined, what);
+      throw err;
+    }
+  };
+
   select = (id: number) => {
     this.tab = id;
     if (this.cur) this.focusTick++;
@@ -280,6 +307,16 @@ class Workspace {
   keep = (id: number) => {
     const t = this.tabs.find((t) => t.id === id);
     if (t?.type === 'table') t.preview = false;
+  };
+
+  /** Closing a tab by hand: one with unsaved changes asks first. */
+  askClose = async (id: number) => {
+    const t = this.tabs.find((t) => t.id === id);
+    if (t && t.type !== 'create' && unsaved(t)) {
+      const ok = await ask(`${t.name} has unsaved changes (${summary(t.pending)}). Close it and discard them?`, { title: 'Unsaved changes', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Keep' });
+      if (!ok) return;
+    }
+    this.closeTab(id);
   };
 
   closeTab = (id: number) => {
@@ -295,8 +332,29 @@ class Workspace {
     this.loadObjects();
   };
 
-  /** After New table: reload the sidebar and open it. */
-  created = async (name: string) => {
+  /** The columns a new table starts with: an id key and one column with the default type. */
+  seedColumns = (): TableColumn[] => {
+    const id = idColumn(this.conn.driver);
+    return [id, this.blankColumn([id])];
+  };
+
+  /** A new column named column_N with the default type. */
+  blankColumn = (taken: TableColumn[]): TableColumn =>
+    ({ name: nextColumnName(taken.map((c) => c.name)), type: typesFor(this.conn.driver)[0], nullable: true, pk: false });
+
+  /** untitled_table_N: a name no table here or in another New table tab has. */
+  untitled = (): string =>
+    untitledName(this.noun, [...this.objs.map((o) => o.name), ...this.tabs.flatMap((t) => (t.type === 'create' ? [t.table] : []))]);
+
+  /** Opens a New table tab, straight on its columns. */
+  newTable = () => {
+    this.tabs.push({ id: this.#nextId++, type: 'create', table: this.untitled(), cols: this.seedColumns(), showSql: false });
+    this.tab = this.tabs[this.tabs.length - 1].id;
+  };
+
+  /** After New table: close its tab, reload the sidebar and open the table. */
+  created = async (name: string, tabId?: number) => {
+    if (tabId != null) this.closeTab(tabId);
     await this.loadObjects();
     this.pick(this.objs.find((o) => o.name === name) ?? { name, kind: this.noun });
   };
