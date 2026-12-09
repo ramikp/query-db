@@ -3,6 +3,7 @@
   import { PAGE_SIZES, hiddenColumns, prefs, setHiddenColumns, setPageSize, toggleRowNumbers } from '../../lib/prefs.svelte';
   import { RO, goToPage, loadTable, ws, type View } from '../../lib/workspace.svelte';
   import Grid from '../shared/Grid.svelte';
+  import Loader from '../shared/Loader.svelte';
   import Icon from '../icons/Icon.svelte';
   import AddColumnDialog from './AddColumnDialog.svelte';
   import AddIndexDialog from './AddIndexDialog.svelte';
@@ -11,6 +12,14 @@
 
   const t = $derived(ws.curT!); // only shown while a table tab is active
   const driver = $derived(ws.conn.driver);
+  // What's being fetched, for the loader. The diagram view has its own.
+  const step = $derived(
+    t.info !== 'Loading…' ? ''
+    : t.view === 'structure' ? 'Reading structure…'
+    : t.view === 'indexes' ? 'Reading indexes…'
+    : `Fetching ${ws.mongo ? 'documents' : t.kind === 'label' ? 'nodes' : t.kind === 'relationship' ? 'relationships' : 'rows'}…`,
+  );
+
   const VIEWS: [View, string][] = [['data', 'Data'], ['structure', 'Structure'], ['indexes', 'Indexes'], ['diagram', 'Diagram']];
   let adding = $state<'' | 'row' | 'column' | 'index'>('');
   // What the footer's Add button adds in this view, and its label; none on views and Mongo structure.
@@ -54,16 +63,19 @@
   }
 </script>
 
-{#if t.view === 'diagram'}
-  <TableDiagram table={t.name} seq={t.seq} />
-{:else if t.err}
-  <div class="error sel-text">{t.err}</div>
-{:else if t.res}
-  <Grid grid={t.res} types={t.view === 'data' ? (t.types ?? {}) : {}} structure={t.view === 'structure'} table={inline ? t.name : undefined}
-    first={t.view === 'data' ? t.page * prefs.pageSize + 1 : 1} {hidden} bind:adding={addingInline} host={t} onsaved={() => loadTable(t)} />
-{:else}
-  <div class="blank"></div>
-{/if}
+<div class="body">
+  {#if t.view === 'diagram'}
+    <TableDiagram table={t.name} seq={t.seq} />
+  {:else if t.err}
+    <div class="error sel-text">{t.err}</div>
+  {:else if t.res}
+    <Grid grid={t.res} types={t.view === 'data' ? (t.types ?? {}) : {}} structure={t.view === 'structure'} table={inline ? t.name : undefined}
+      first={t.view === 'data' ? t.page * prefs.pageSize + 1 : 1} {hidden} bind:adding={addingInline} host={t} onsaved={() => loadTable(t)} />
+  {:else}
+    <div class="blank"></div>
+  {/if}
+  {#if step}<Loader {step} later />{/if}
+</div>
 
 <footer>
   <div class="start">
@@ -137,6 +149,7 @@
 {/if}
 
 <style>
+  .body { position: relative; isolation: isolate; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .error { flex: 1; padding: 18px; font-size: 12.5px; color: var(--danger); white-space: pre-wrap; overflow: auto; }
   .blank { flex: 1; }
   footer {
