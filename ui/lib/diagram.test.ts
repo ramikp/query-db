@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { columnsByTable, foreignKeysSql, layout, layoutAll, toSvg, type Col, type Fk } from './diagram';
+import { columnsByTable, foreignKeysSql, layout, layoutAll, toSvg, type Col, type Fk, graphShape, relationshipsCypher } from './diagram';
 
 const col = (name: string, pk = false): Col => ({ name, type: 'int', pk, fk: false });
 
@@ -62,4 +62,17 @@ test('toSvg', () => {
   expect(svg.startsWith('<svg')).toBe(true);
   expect(svg).toContain('a&lt;b');
   expect(svg).toContain('>PK<');
+});
+
+test('neo4j diagram: relationships become rows and links', () => {
+  expect(relationshipsCypher([])).toBeNull();
+  expect(relationshipsCypher(["it's`x"])).toContain("[:`it's``x`]");
+  expect(relationshipsCypher(["it's`x"])).toContain("'it\\'s`x' AS rel");
+  const rels = { columns: ['to_label', 'from_label', 'rel'], rows: [['Company', 'Person', 'WORKS_AT'], ['Person', 'Person', 'KNOWS'], ['Gone', 'Person', 'X']], affected: 0 };
+  const { fks, cols } = graphShape(rels, { Person: { columns: [], rows: [['name', 'String', 'NO', null, '']], affected: 0 }, Company: null });
+  expect(fks).toEqual([['Person', '[:KNOWS]', 'Person', null], ['Person', '[:WORKS_AT]', 'Company', null]]);
+  expect(cols.Person.map((c) => c.name)).toEqual(['name', '[:KNOWS]', '[:WORKS_AT]']);
+  expect(cols.Person[2].type).toBe('Company');
+  expect(layoutAll(fks, cols).links.length).toBe(2);
+  expect(layout('Person', fks, cols).links.length).toBe(2);
 });

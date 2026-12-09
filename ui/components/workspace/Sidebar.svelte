@@ -21,7 +21,7 @@
     return f ? ws.objs.filter((o) => o.name.toLowerCase().includes(f)) : ws.objs;
   });
   const groups = $derived(
-    ([['table', 'Tables'], ['collection', 'Collections'], ['view', 'Views'], ['function', 'Functions']] as const).map(([kind, title]) => ({
+    ([['table', 'Tables'], ['collection', 'Collections'], ['label', 'Labels'], ['relationship', 'Relationships'], ['view', 'Views'], ['function', 'Functions']] as const).map(([kind, title]) => ({
       kind,
       title,
       items: shown.filter((o) => o.kind === kind),
@@ -98,7 +98,7 @@
   <div class="menu ctx" role="menu" aria-label={o.name} style:left="{ctx.x}px" style:top="{ctx.y}px">
     <div class="menu-title ellipsis">{o.name}</div>
     <button role="menuitem" onclick={() => { ws.pick(o, true); ctx = null; }}>Open in tab</button>
-    <button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}>Drop {o.kind}…</button>
+    {#if !ws.graph}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}>Drop {o.kind}…</button>{/if}
   </div>
 {/if}
 
@@ -143,7 +143,8 @@
   .obj.fn:hover { background: none; color: var(--text-2); }
   .ico { --c: var(--accent); flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); font-size: 9.5px; font-weight: 700; }
   .k-view { --c: var(--kw); }
-  .k-collection { --c: var(--ok); }
+  .k-collection, .k-label { --c: var(--ok); }
+  .k-relationship { --c: var(--kw); }
   .k-function { --c: var(--fn); }
   mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 2px; }
 

@@ -64,7 +64,7 @@
     tab.running = true;
     tab.run = crypto.randomUUID();
     tab.info = 'Running…';
-    const table = mongo ? null : editableTable(ws.conn!.driver, s);
+    const table = mongo || ws.graph ? null : editableTable(ws.conn!.driver, s);
     const ranAt = at;
     try {
       const p = await ws.track(api.runQuery(s, limit, tab.run));
@@ -72,7 +72,7 @@
       tab.edit = table ? { table, at: ranAt } : undefined;
       tab.err = '';
       const n = p.grid.rows.length;
-      tab.info = `${n ? (p.total ? `first ${fmt(n)} of ${fmt(p.total)} rows` : `${fmt(n)} rows`) : `${fmt(p.grid.affected)} rows affected`} · ${p.ms} ms`;
+      tab.info = `${n ? (p.total ? `first ${fmt(n)} of ${fmt(p.total)} rows` : `${fmt(n)} rows`) : ws.graph ? 'No rows' : `${fmt(p.grid.affected)} rows affected`} · ${p.ms} ms`; // Neo4j reports no counts
       ws.hist.remember(s.trim(), true, tab.info, p.ms);
     } catch (err) {
       tab.err = errMsg(err) + quoteHint(s, errMsg(err));
@@ -99,7 +99,7 @@
 
   async function complete() {
     const e = editor, n = ++asked;
-    if (!e || mongo || accepting || e.selectionStart !== e.selectionEnd) return void (ac = null);
+    if (!e || mongo || ws.graph || accepting || e.selectionStart !== e.selectionEnd) return void (ac = null);
     const sql = e.value, pos = e.selectionStart, objs = ws.objs;
     const tables = objs.filter((o) => o.kind !== 'function').map((o) => o.name);
     const known = cache.get(objs) ?? new Map<string, Promise<string[]>>();
@@ -195,8 +195,8 @@
       bind:value={q.sql}
       wrap="off"
       spellcheck="false"
-      aria-label={mongo ? 'Query (JSON)' : 'SQL'}
-      placeholder={mongo ? '{ "find": "users", "filter": { "plan": "pro" }, "limit": 50 }' : 'SELECT * FROM …   (select text to run only that part)'}
+      aria-label={mongo ? 'Query (JSON)' : ws.graph ? 'Cypher' : 'SQL'}
+      placeholder={mongo ? '{ "find": "users", "filter": { "plan": "pro" }, "limit": 50 }' : ws.graph ? 'MATCH (n) RETURN n LIMIT 25' : 'SELECT * FROM …   (select text to run only that part)'}
       onkeydown={onkey}
       onkeyup={moveCaret}
       onclick={() => { closeSuggestions(); moveCaret(); }}
@@ -220,7 +220,7 @@
 
 <div class="status">
   <span class="pos mono">line {caret.line}, column {caret.col}, location {caret.loc}</span>
-  <button class="sbtn" disabled={!q.sql.trim()} onclick={tidy} title="Format the query, or the selection">Beautify</button>
+  {#if !ws.graph}<button class="sbtn" disabled={!q.sql.trim()} onclick={tidy} title="Format the query, or the selection">Beautify</button>{/if}
   {#if hasRows}
     <div class="menu-wrap" bind:this={limitWrap}>
       <button class="sbtn" aria-haspopup="menu" aria-expanded={limitOpen} title="Rows to bring back" onclick={() => (limitOpen = !limitOpen)}>

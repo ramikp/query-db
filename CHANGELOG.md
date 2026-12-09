@@ -10,6 +10,7 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ### Added
 
+- Neo4j connections: browse node labels and relationship types, run Cypher, and see a diagram of how labels relate.
 - Open a CSV, TSV or Parquet file (⌘O), or a folder of them, and query with SQL. Each file is a table. Data opens read-only. The diagram links `<table>_id` columns to that table's `id` when the values match.
 
 ## [1.3.1] - 2026-12-04

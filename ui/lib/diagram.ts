@@ -277,3 +277,36 @@ export async function svgToPng(svg: string, w: number, h: number, scale = 2): Pr
     URL.revokeObjectURL(url);
   }
 }
+
+/** Relationships looked at per type to find which labels it joins. */
+export const NEO_SAMPLE = 1000;
+
+/**
+ * Neo4j has no foreign keys: this finds which labels each relationship type joins (columns from_label, rel, to_label).
+ * `types`: the relationship types. null when there are none.
+ */
+export function relationshipsCypher(types: string[]): string | null {
+  const name = (s: string) => '`' + s.replace(/`/g, '``') + '`';
+  const text = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+  return types.map((t) =>
+    `MATCH (a)-[:${name(t)}]->(b) WITH a, b LIMIT ${NEO_SAMPLE} UNWIND labels(a) AS from_label UNWIND labels(b) AS to_label RETURN DISTINCT from_label, ${text(t)} AS rel, to_label`,
+  ).join('\nUNION ALL\n') || null;
+}
+
+/**
+ * Neo4j's diagram: a box per label with its properties, then a `[:TYPE]` row for each relationship leaving it,
+ * with a line from that row to every label it reaches. `props`: each label's structure rows.
+ */
+export function graphShape(rels: Grid | null, props: Record<string, Grid | null>): { fks: Fk[]; cols: Record<string, Col[]> } {
+  const at = (n: string) => rels?.columns.indexOf(n) ?? -1;
+  const fks: Fk[] = (rels?.rows ?? []).map((r): Fk => [r[at('from_label')] ?? '', `[:${r[at('rel')]}]`, r[at('to_label')] ?? '', null])
+    .filter((f) => f[0] in props && f[2] in props)
+    .sort((a, b) => `${a[0]}|${a[1]}|${a[2]}`.localeCompare(`${b[0]}|${b[1]}|${b[2]}`));
+  const cols = Object.fromEntries(Object.entries(props).map(([label, g]) => {
+    const own = fks.filter((f) => f[0] === label);
+    const out = [...new Set(own.map((f) => f[1]))].map((name) =>
+      ({ name, type: own.filter((f) => f[1] === name).map((f) => f[2]).join(', '), pk: false, fk: true }));
+    return [label, [...colsOf(g, new Set()), ...out]];
+  }));
+  return { fks, cols };
+}

@@ -31,6 +31,11 @@ test('mysql without database names the connection after the host', () => {
   expect(parseUrl('mysql://root@localhost')).toMatchObject({ kind: 'MySQL', name: 'localhost', port: '', database: '' });
 });
 
+test('neo4j urls', () => {
+  expect(parseUrl('neo4j+s://neo4j:pw@abc.databases.neo4j.io')).toMatchObject({ kind: 'Neo4j', host: 'abc.databases.neo4j.io', srv: true });
+  expect(parseUrl('bolt://localhost:7687')).toMatchObject({ kind: 'Neo4j', port: '7687', srv: false });
+});
+
 test('sqlite forms', () => {
   expect(parseUrl('~/data/sales.CSV')).toMatchObject({ kind: 'CSV / Parquet files', name: 'sales' });
   expect(parseUrl('/tmp/events.parquet')).toMatchObject({ kind: 'CSV / Parquet files', database: '/tmp/events.parquet' });

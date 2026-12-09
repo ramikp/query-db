@@ -10,7 +10,7 @@ async function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
   return tauriInvoke<T>(cmd, args);
 }
 
-export type Driver = 'postgres' | 'mysql' | 'sqlite' | 'mongodb';
+export type Driver = 'postgres' | 'mysql' | 'sqlite' | 'mongodb' | 'neo4j';
 export type Env = string; // a tag: LOCAL / DEV / STAGING / PROD or one the user made
 
 export interface Conn {
@@ -23,7 +23,7 @@ export interface Conn {
   port: string;
   user: string;
   database: string; // file path for SQLite
-  srv?: boolean; // MongoDB: mongodb+srv:// (DNS seed list, e.g. Atlas)
+  srv?: boolean; // MongoDB: mongodb+srv:// (DNS seed list, e.g. Atlas). Neo4j: neo4j+s:// (TLS)
   last_used?: number | null; // unix seconds of the last successful open (set by Rust)
 }
 

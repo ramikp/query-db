@@ -48,7 +48,7 @@
   const tls = $derived(
     sqlite ? 'Local file'
       : ws.info?.tls && ws.info.tls !== 'off' ? ws.info.tls
-      : conn.driver === 'mongodb' && conn.srv ? 'TLS'
+      : conn.srv ? 'TLS'
       : null,
   );
   const db = $derived(sqlite ? fileName(conn.database) : ws.dbName);
@@ -122,7 +122,7 @@
     </button>
 
     <div class="group">
-      <button class="ghost" disabled={ws.readOnly} onclick={ws.newTable} aria-label="New {ws.noun}" data-tip={ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
+      <button class="ghost" disabled={ws.readOnly || ws.graph} onclick={ws.newTable} aria-label="New {ws.noun}" data-tip={ws.graph ? 'Create nodes with Cypher in a query' : ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
       <button class="ghost" class:on={!!ws.curD} disabled={ws.mongo} onclick={ws.openDiagram} aria-label="Database diagram" data-tip={ws.mongo ? 'No diagram: MongoDB has no foreign keys' : keys('Database diagram  ⌘E')} data-tip-pos="end"><Icon name="diagram" size={16} /></button>
       <button class="ghost" onclick={ws.refresh} aria-label="Refresh" aria-busy={ws.pending > 0} data-tip={keys('Refresh tables and data  ⌘R')} data-tip-pos="end"><Icon name="refresh" size={16} class={ws.pending > 0 ? 'spin' : ''} /></button>
       <button class="ghost" class:on={ws.histOpen} aria-expanded={ws.histOpen} aria-controls="hist-panel" aria-label="Query history" data-tip={keys('Query history  ⌘Y')} data-tip-pos="end"

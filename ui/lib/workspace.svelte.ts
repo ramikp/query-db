@@ -120,7 +120,8 @@ class Workspace {
   /** Tables with unsaved row changes in some tab. */
   dirtyNames = $derived(new Set(this.tabs.flatMap((t) => ((t.type === 'table' || t.type === 'query') && unsaved(t) ? [t.pending!.table] : []))));
   mongo = $derived(this.conn?.driver === 'mongodb'); // MongoDB speaks JSON, not SQL: same screens, different words
-  noun = $derived(this.mongo ? 'collection' : 'table');
+  graph = $derived(this.conn?.driver === 'neo4j'); // browse and Cypher only: no table forms or grid edits
+  noun = $derived(this.mongo ? 'collection' : this.graph ? 'label' : 'table');
   prod = $derived(!!this.conn?.tags.includes('PROD'));
   dbName = $derived(this.dbs.current ?? this.conn?.database ?? null);
 
@@ -362,6 +363,7 @@ class Workspace {
   };
 
   newTable = () => {
+    if (this.graph) return;
     this.tabs.push({ id: this.#nextId++, type: 'create', table: this.untitled(), cols: this.seedColumns(), showSql: false });
     this.tab = this.tabs[this.tabs.length - 1].id;
   };
