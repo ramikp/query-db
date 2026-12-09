@@ -3,7 +3,7 @@
   // bottom into what's below (no borders: the colour does the work). They shrink as more
   // open, down to a minimum, then the row scrolls (the wheel scrolls it sideways) and keeps the active tab in view.
   // Preview (single-click) tabs are in italics; double-click keeps one; middle-click closes.
-  import { ws } from '../../lib/workspace.svelte';
+  import { tabLabel, unsaved, ws } from '../../lib/workspace.svelte';
   import Icon from '../icons/Icon.svelte';
 
   let row = $state<HTMLDivElement>();
@@ -18,13 +18,17 @@
     <div class="tabs" role="tablist" bind:this={row} onwheel={(ev) => { if (row && !ev.deltaX) row.scrollLeft += ev.deltaY; }}>
       {#each ws.tabs as t (t.id)}
         {@const preview = t.type === 'table' && t.preview}
-        <span class="tab" class:on={ws.tab === t.id} class:preview>
-          <button role="tab" aria-selected={ws.tab === t.id} title={preview ? `${t.name} (preview: double-click to keep)` : t.name}
-            onclick={() => ws.select(t.id)} ondblclick={() => ws.keep(t.id)} onauxclick={(ev) => ev.button === 1 && ws.closeTab(t.id)}>
-            <Icon name={t.type === 'query' ? 'query' : t.kind === 'view' ? 'eye' : 'table'} size={14} stroke={1.9} />
-            <span class="ellipsis">{t.name}</span>
+        {@const label = tabLabel(t, ws.noun)}
+        {@const dirty = unsaved(t) > 0}
+        <span class="tab" class:on={ws.tab === t.id} class:preview class:dirty>
+          <button role="tab" aria-selected={ws.tab === t.id} title={dirty ? `${label} (unsaved changes)` : preview ? `${label} (preview: double-click to keep)` : label}
+            onclick={() => ws.select(t.id)} ondblclick={() => ws.keep(t.id)} onauxclick={(ev) => ev.button === 1 && ws.askClose(t.id)}>
+            <Icon name={t.type === 'query' ? 'query' : t.type === 'create' ? 'tableAdd' : t.type === 'diagram' ? 'diagram' : t.kind === 'view' ? 'eye' : 'table'} size={14} stroke={1.9} />
+            <span class="ellipsis">{label}</span>
           </button>
-          <button class="x" onclick={() => ws.closeTab(t.id)} aria-label="Close {t.name}" title="Close tab"><Icon name="close" size={10} stroke={2.4} /></button>
+          <button class="x" onclick={() => ws.askClose(t.id)} aria-label="Close {label}" title="Close tab">
+            {#if dirty}<b class="dot" aria-label="Unsaved changes"></b>{/if}<Icon name="close" size={10} stroke={2.4} />
+          </button>
         </span>
       {/each}
     </div>
@@ -64,6 +68,12 @@
   }
   .tab:not(.on):not(:hover) .x:not(:focus-visible) { opacity: 0; } /* always on the active tab, on hover for the rest */
   .x:hover { background: var(--hover); color: var(--text); }
+  /* Unsaved changes: the name turns amber and a dot stands in for the close button until it's hovered. */
+  .tab.dirty .ellipsis { color: var(--changed); }
+  .x .dot { display: none; width: 8px; height: 8px; border-radius: 999px; background: var(--changed); }
+  .tab.dirty:not(.on):not(:hover) .x:not(:focus-visible) { opacity: 1; } /* the dot shows on every tab */
+  .tab.dirty:not(:hover) .x:not(:focus-visible) .dot { display: block; }
+  .tab.dirty:not(:hover) .x:not(:focus-visible) :global(svg) { display: none; }
 
   @media (prefers-reduced-motion: reduce) { .tab { transition: none; } }
 </style>

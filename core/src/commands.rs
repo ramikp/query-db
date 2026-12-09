@@ -1,6 +1,6 @@
 //! The Tauri commands the UI calls (see ui/lib/api.ts), except the window one.
 use crate::conn::{find, keychain, load, save, Conn};
-use crate::db::{mongo, Db, Grid, Opts};
+use crate::db::{files, mongo, Db, Grid, Opts};
 use crate::session::{active, open_as, reopen, session, Active, Run, Running};
 use crate::R;
 use serde::Serialize;
@@ -149,6 +149,10 @@ pub(crate) async fn use_schema(app: AppHandle, state: State<'_, Active>, name: S
 
 #[tauri::command]
 pub(crate) async fn set_read_only(app: AppHandle, state: State<'_, Active>, on: bool) -> R<()> {
+    let conn = find(&app, &session(&state)?.0)?;
+    if !on && conn.driver == "sqlite" && files::is_data(&conn.database) {
+        return Err("CSV and Parquet data is read-only".into());
+    }
     reopen(&app, &state, |o| Opts { read_only: on, ..o }).await
 }
 
@@ -172,6 +176,12 @@ pub(crate) async fn server_info(state: State<'_, Active>) -> R<ServerInfo> {
 #[tauri::command]
 pub(crate) fn save_text(path: String, text: String) -> R<()> {
     std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+/// Writes a binary export (a diagram's PNG) to the path the user picked in the save dialog.
+#[tauri::command]
+pub(crate) fn save_bytes(path: String, data: Vec<u8>) -> R<()> {
+    std::fs::write(path, data).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

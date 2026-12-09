@@ -60,7 +60,7 @@ export const KINDS: Kind[] = [
   K('DynamoDB', 'DY', 'blue', 'NoSQL & search', { sub: 'AWS account' }),
   K('Elasticsearch', 'ES', 'yellow', 'NoSQL & search', { logo: siElasticsearch, port: 9200 }),
   K('OpenSearch', 'OS', 'blue', 'NoSQL & search', { logo: siOpensearch, port: 9200 }),
-  K('Neo4j', 'N4', 'teal', 'NoSQL & search', { logo: siNeo4j, port: 7687 }),
+  K('Neo4j', 'N4', 'teal', 'NoSQL & search', { driver: 'neo4j', logo: siNeo4j, port: 7687, user: 'neo4j' }),
   K('Couchbase', 'CB', 'red', 'NoSQL & search', { logo: siCouchbase, port: 11210 }),
 
   K('Supabase', 'SB', 'green', 'Cloud', { driver: 'postgres', logo: siSupabase, port: 6543, user: 'postgres' }),
@@ -75,7 +75,7 @@ export const KINDS: Kind[] = [
   K('SQLite', 'SL', 'purple', 'Embedded & files', { driver: 'sqlite', logo: siSqlite, sub: 'Local file' }),
   K('DuckDB', 'DK', 'yellow', 'Embedded & files', { logo: siDuckdb, sub: 'Local file' }),
   K('H2', 'H2', 'gray', 'Embedded & files', { logo: siH2database, sub: 'Local file' }),
-  K('CSV / Parquet files', 'FL', 'gray', 'Embedded & files', { logo: siApacheparquet, sub: 'Local folder' }),
+  K('CSV / Parquet files', 'FL', 'gray', 'Embedded & files', { driver: 'sqlite', logo: siApacheparquet, sub: 'Local folder or file' }),
 ];
 
 /** Default tags; users can add their own (lib/tags.svelte.ts). */
@@ -97,7 +97,24 @@ export const kindOf = (label: string): Kind => KINDS.find((k) => k.label === lab
 export const kindColor = (k: Kind): string => (k.logo ? `#${k.logo.hex}` : TINT[k.tint]);
 
 /** Server part of the address (SRV: a DNS seed list, so no port). Not for SQLite. */
-export const hostPort = (c: Conn): string => (c.srv ? c.host : `${c.host || 'localhost'}:${c.port || kindOf(c.kind).port}`);
+export const hostPort = (c: Conn): string => (c.srv && c.driver === 'mongodb' ? c.host : `${c.host || 'localhost'}:${c.port || kindOf(c.kind).port}`);
+
+/** Last part of a file path, for either separator (Windows paths from the file picker use \). */
+export const fileName = (path: string): string => path.split(/[\\/]/).pop() || path;
+
+/** A SQLite file's name for a connection: the file name without its extension (chinook.db → chinook). */
+export const fileTitle = (path: string): string => fileName(path).replace(/\.[^.]+$/, '') || fileName(path);
+
+const DATA_FILE = /\.(csv|tsv|parquet)$/i;
+/** Which tile a local file belongs to. */
+export const fileKind = (path: string): string => (DATA_FILE.test(path) ? 'CSV / Parquet files' : 'SQLite');
+
+/**
+ * The better name for a SQLite connection that "Open file" named after its whole path (before Windows paths
+ * were split on \), or null when its name is fine. Only that exact old name is changed: a name you chose stays.
+ */
+export const repairedName = (c: { driver: string; name: string; database: string }): string | null =>
+  c.driver === 'sqlite' && /[\\/]/.test(c.name) && c.name === c.database.replace(/\.[^.\\/]+$/, '') ? fileTitle(c.database) : null;
 
 /** Short address shown on cards and in the toolbar. */
 export const address = (c: Conn): string =>
@@ -125,10 +142,11 @@ const HOSTED: [RegExp, string][] = [
 ];
 const SCHEMES: Record<string, string> = {
   postgres: 'PostgreSQL', postgresql: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', mongodb: 'MongoDB', 'mongodb+srv': 'MongoDB',
+  neo4j: 'Neo4j', 'neo4j+s': 'Neo4j', bolt: 'Neo4j', 'bolt+s': 'Neo4j',
 };
 
 /**
- * Turns a pasted connection URL (postgres://user:pass@host:5432/db, mysql://…, mongodb[+srv]://…, sqlite:/path, or a .sqlite/.db path)
+ * Turns a pasted connection URL (postgres://user:pass@host:5432/db, mysql://…, mongodb[+srv]://…, neo4j[+s]:// or bolt[+s]://…, sqlite:/path, or a .sqlite/.db/.csv/.tsv/.parquet path)
  * into form fields. Returns null if it isn't one we understand.
  * ponytail: query parameters (sslmode=…) are ignored; the drivers already prefer TLS.
  */
@@ -136,9 +154,9 @@ export function parseUrl(raw: string): Prefill | null {
   const s = raw.trim();
   if (!s) return null;
   const empty = { host: '', port: '', user: '', password: '', srv: false };
-  if (/^sqlite:/i.test(s) || (!s.includes('://') && /\.(sqlite3?|db|db3)$/i.test(s))) {
+  if (/^sqlite:/i.test(s) || (!s.includes('://') && (/\.(sqlite3?|db|db3)$/i.test(s) || DATA_FILE.test(s)))) {
     const database = s.replace(/^sqlite:(\/\/)?/i, '');
-    return { kind: 'SQLite', name: database.split('/').pop()!.replace(/\.[^.]+$/, ''), database, ...empty };
+    return { kind: fileKind(database), name: fileTitle(database), database, ...empty };
   }
   let u: URL;
   try {
@@ -159,7 +177,7 @@ export function parseUrl(raw: string): Prefill | null {
     user: decodeURIComponent(u.username),
     password: decodeURIComponent(u.password),
     database,
-    srv: proto === 'mongodb+srv',
+    srv: proto === 'mongodb+srv' || (scheme === 'Neo4j' && proto.endsWith('+s')),
   };
 }
 
@@ -181,7 +199,7 @@ export function ago(secs: number | null | undefined, now = Date.now() / 1000): s
 
 /** Address with its scheme, as shown on connection cards: postgres://localhost:5432/shop. */
 export const url = (c: Conn): string =>
-  c.driver === 'sqlite' ? c.database : `${c.driver === 'mongodb' && c.srv ? 'mongodb+srv' : c.driver}://${address(c)}`;
+  c.driver === 'sqlite' ? c.database : `${c.driver === 'mongodb' && c.srv ? 'mongodb+srv' : c.driver === 'neo4j' ? (c.srv ? 'neo4j+s' : 'bolt') : c.driver}://${address(c)}`;
 
 /** Day heading for a unix-seconds time: "Today", "Yesterday", else "26-11-2026" (DD-MM-YYYY, local time). */
 export function dayLabel(secs: number, now = new Date()): string {

@@ -3,7 +3,7 @@
   // Type to filter, ↑/↓ to move, Enter, click or ⌘1–⌘9 to open. ⌘N (or the footer button) turns the search into
   // a name for a new database, with the statement it will run; Enter creates and opens it, Esc goes back.
   import { keys, mod } from '../../lib/platform';
-  import { api, errMsg } from '../../lib/api';
+  import { errMsg } from '../../lib/api';
   import { kindColor, kindOf } from '../../lib/kinds';
   import { quoteIdent } from '../../lib/sql';
   import { RO, ws } from '../../lib/workspace.svelte';
@@ -61,7 +61,7 @@
   const create = () =>
     attempt(async () => {
       const db = q.trim();
-      await ws.track(api.runQuery(createSql, 0));
+      await ws.track(ws.change('Created database', createSql));
       await ws.loadDbs();
       await open(db);
     });

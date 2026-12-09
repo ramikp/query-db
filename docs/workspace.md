@@ -37,7 +37,7 @@ If your PostgreSQL database has several schemas, switch between them at the bott
 
 Each table tab has three views, switched in its footer:
 
-- **Data:** the rows. Scroll down and more load automatically (200 at a time). The footer shows the total row count.
+- **Data:** the rows, 50 per page. Use the arrows in the footer to change page, and the number between them to pick another page size. The footer shows the total row count.
 - **Structure:** each column with its type, whether it allows NULL, its default and whether it's a key. For MongoDB, QueryDB samples up to 100 documents and lists each field, the types seen and how many documents have it.
 - **Indexes:** the table's indexes.
 

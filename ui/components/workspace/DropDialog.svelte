@@ -1,8 +1,8 @@
 <script lang="ts">
   import Icon from '../icons/Icon.svelte';
   // Confirm dropping a table, view or collection: the name must be typed first.
-  import { api } from '../../lib/api';
   import { dropSql } from '../../lib/sql';
+  import { ws } from '../../lib/workspace.svelte';
   import Modal from '../shared/Modal.svelte';
 
   let { driver, kind, name, onclose, ondone }: { driver: string; kind: string; name: string; onclose: () => void; ondone: () => void } = $props();
@@ -11,7 +11,7 @@
   const sql = $derived(dropSql(driver, kind, name));
 
   async function run() {
-    await api.runQuery(sql, 0);
+    await ws.change(`Dropped ${kind}`, sql);
     ondone();
   }
 </script>

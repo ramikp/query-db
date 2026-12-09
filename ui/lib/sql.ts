@@ -4,6 +4,7 @@ import { format } from 'sql-formatter';
  * Throws on text it can't parse, so a query is never half-rewritten. */
 export function beautify(driver: string, src: string): string {
   if (driver === 'mongodb') return JSON.stringify(JSON.parse(src), null, 2);
+  if (driver === 'neo4j') return src; // the formatter would mangle Cypher
   const language = driver === 'postgres' ? 'postgresql' : driver === 'mysql' ? 'mysql' : 'sqlite';
   return format(src, { language, keywordCase: 'upper', tabWidth: 2 });
 }
@@ -71,19 +72,154 @@ export function addColumnSql(driver: string, table: string, c: NewColumn): strin
 export const dropSql = (driver: string, kind: string, name: string): string =>
   driver === 'mongodb' ? JSON.stringify({ drop: name }) : `DROP ${kind === 'view' ? 'VIEW' : 'TABLE'} ${quoteIdent(driver, name)};`;
 
-/** Type suggestions per driver (any type the database accepts can still be typed). */
-export const COLUMN_TYPES: Record<string, string[]> = {
-  postgres: ['text', 'varchar(255)', 'integer', 'bigint', 'bigserial', 'boolean', 'numeric(10,2)', 'timestamptz', 'date', 'uuid', 'jsonb'],
-  mysql: ['varchar(255)', 'text', 'int', 'bigint', 'tinyint(1)', 'decimal(10,2)', 'datetime', 'date', 'json'],
-  sqlite: ['TEXT', 'INTEGER', 'REAL', 'NUMERIC', 'BLOB'],
+export interface TypeGroup { label: string; types: string[] }
+
+/** The type picker's list per driver. Any other type the database accepts can still be typed (Custom type…). */
+export const TYPE_GROUPS: Record<string, TypeGroup[]> = {
+  postgres: [
+    { label: 'Text', types: ['text', 'varchar(255)', 'char(1)'] },
+    { label: 'Numbers', types: ['integer', 'bigint', 'smallint', 'numeric(10,2)', 'real', 'double precision', 'bigserial', 'serial'] },
+    { label: 'Date & time', types: ['timestamptz', 'timestamp', 'date', 'time', 'interval'] },
+    { label: 'Other', types: ['boolean', 'uuid', 'jsonb', 'json', 'bytea'] },
+  ],
+  mysql: [
+    { label: 'Text', types: ['varchar(255)', 'text', 'char(1)', 'mediumtext', 'longtext'] },
+    { label: 'Numbers', types: ['int', 'bigint', 'smallint', 'tinyint', 'decimal(10,2)', 'float', 'double'] },
+    { label: 'Date & time', types: ['datetime', 'timestamp', 'date', 'time', 'year'] },
+    { label: 'Other', types: ['tinyint(1)', 'json', 'blob'] },
+  ],
+  sqlite: [
+    { label: 'Storage classes', types: ['TEXT', 'INTEGER', 'REAL', 'NUMERIC', 'BLOB'] },
+  ],
 };
 
-export const typesFor = (driver: string): string[] => COLUMN_TYPES[driver] ?? COLUMN_TYPES.postgres;
+export const typeGroups = (driver: string): TypeGroup[] => TYPE_GROUPS[driver] ?? TYPE_GROUPS.postgres;
 
-/** The usual auto-numbered primary key for a new table. */
+/** Every listed type; the first is the default for a new column. */
+export const typesFor = (driver: string): string[] => typeGroups(driver).flatMap((g) => g.types);
+
+/** Whether `type` is in the driver's list (case ignored), so the picker can show it as a choice. */
+export const isListedType = (driver: string, type: string): boolean =>
+  typesFor(driver).some((t) => t.toLowerCase() === type.trim().toLowerCase());
+
+/** The usual auto-numbered primary key for a new table, as one SQL type. */
 export const ID_COLUMN: Record<string, string> = { postgres: 'bigserial', mysql: 'bigint AUTO_INCREMENT', sqlite: 'INTEGER' };
 
-export interface TableColumn { name: string; type: string; nullable: boolean; pk: boolean }
+/** The same key as a form column: a listed type, with MySQL's AUTO_INCREMENT as the Auto-number option. */
+export const idColumn = (driver: string): TableColumn =>
+  driver === 'mysql'
+    ? { name: 'id', type: 'bigint', nullable: false, pk: true, auto: true }
+    : { name: 'id', type: ID_COLUMN[driver] ?? 'bigserial', nullable: false, pk: true };
+
+/** A name for a new table that the database doesn't have yet: untitled_table_1, untitled_table_2… */
+export function untitledName(noun: string, taken: string[]): string {
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  let n = 1;
+  while (used.has(`untitled_${noun}_${n}`)) n++;
+  return `untitled_${noun}_${n}`;
+}
+
+/** A name for a new column that the table doesn't have yet: column_3, column_4… */
+export function nextColumnName(taken: string[]): string {
+  const used = new Set(taken.map((n) => n.trim().toLowerCase()));
+  let n = taken.length + 1;
+  while (used.has(`column_${n}`)) n++;
+  return `column_${n}`;
+}
+
+/** Whether a column still has the name nextColumnName gave it (so focusing it selects the name, to type over). */
+export const isPlaceholderName = (name: string): boolean => /^(column|untitled_(table|collection))_\d+$/.test(name);
+
+/** One choice in a picker: the SQL it puts in, and how the list shows it. */
+export interface Choice { value: string; label: string }
+export interface ChoiceGroup { label: string; options: Choice[] }
+
+/** An example for the custom type box. */
+export const typeExample = (driver: string): string => (driver === 'mysql' ? "enum('a','b')" : driver === 'sqlite' ? 'TEXT' : 'varchar(40)');
+
+/** The type picker's groups. */
+export const typeChoices = (driver: string): ChoiceGroup[] =>
+  typeGroups(driver).map((g) => ({ label: g.label, options: g.types.map((t) => ({ value: t, label: t })) }));
+
+type Kind = 'time' | 'date' | 'clock' | 'bool' | 'number' | 'uuid' | 'json' | 'text' | 'binary';
+/** What a column type holds, roughly, to suggest defaults for it. */
+function kindOf(type: string): Kind {
+  const t = type.trim().toLowerCase();
+  if (t === 'date') return 'date';
+  if (/^time(\(|$| with)/.test(t)) return 'clock';
+  if (/time|datetime/.test(t)) return 'time';
+  if (/^bool|^tinyint\(1\)$/.test(t)) return 'bool';
+  if (/uuid/.test(t)) return 'uuid';
+  if (/json/.test(t)) return 'json';
+  if (/blob|bytea|binary|interval|^enum|^set\(/.test(t)) return 'binary'; // nothing worth suggesting
+  if (/int|serial|numeric|decimal|real|double|float|number|year/.test(t)) return 'number';
+  return 'text';
+}
+
+/**
+ * Default value choices for a column of `type`: suggestions for that type first, then ones for any type.
+ * "" means no default. Values are SQL as it goes after DEFAULT. MySQL needs parentheses around expression
+ * defaults (and around any default of a TEXT, BLOB or JSON column).
+ */
+export function defaultChoices(driver: string, type: string): ChoiceGroup[] {
+  const k = kindOf(type);
+  const my = driver === 'mysql', pg = driver === 'postgres';
+  const myExpr = my && /text|blob|json/i.test(type); // MySQL: these take only expression defaults
+  const s: Choice[] = [];
+  const add = (value: string, label: string) => s.push({ value, label });
+  switch (k) {
+    case 'time':
+      add(pg ? 'now()' : 'CURRENT_TIMESTAMP', pg ? 'now()' : 'CURRENT_TIMESTAMP');
+      if (pg) add('CURRENT_TIMESTAMP', 'CURRENT_TIMESTAMP');
+      break;
+    case 'date':
+      add(my ? '(CURRENT_DATE)' : 'CURRENT_DATE', 'CURRENT_DATE');
+      break;
+    case 'clock':
+      add(my ? '(CURRENT_TIME)' : 'CURRENT_TIME', 'CURRENT_TIME');
+      break;
+    case 'bool':
+      add(pg ? 'true' : '1', pg ? 'true' : '1 (true)');
+      add(pg ? 'false' : '0', pg ? 'false' : '0 (false)');
+      break;
+    case 'number':
+      add('0', '0');
+      add('1', '1');
+      break;
+    case 'uuid':
+      if (pg) add('gen_random_uuid()', 'gen_random_uuid()');
+      break;
+    case 'json':
+      add(my ? '(JSON_OBJECT())' : pg ? "'{}'::jsonb" : "'{}'", '{} (empty object)');
+      add(my ? '(JSON_ARRAY())' : pg ? "'[]'::jsonb" : "'[]'", '[] (empty array)');
+      break;
+    case 'text':
+      add(myExpr ? "('')" : "''", 'Empty text');
+      if (my && !myExpr) add('(UUID())', 'UUID()');
+      if (driver === 'sqlite') { // SQLite has no date types: dates live in TEXT
+        add('CURRENT_TIMESTAMP', 'CURRENT_TIMESTAMP');
+        add('CURRENT_DATE', 'CURRENT_DATE');
+      }
+      break;
+  }
+  return [
+    ...(s.length ? [{ label: `For ${type.trim() || 'this type'}`, options: s }] : []),
+    { label: 'Any type', options: [{ value: '', label: 'No default' }, { value: 'NULL', label: 'NULL' }] },
+  ];
+}
+
+/**
+ * A column of a new table. The optional settings are the form's "more options":
+ * dflt is SQL as typed (now(), 'pro', 0); auto numbers new rows; ref points at another table's column;
+ * check is a CHECK condition as typed (price > 0).
+ */
+export interface TableColumn {
+  name: string; type: string; nullable: boolean; pk: boolean;
+  dflt?: string; unique?: boolean; auto?: boolean; ref?: { table: string; column: string }; check?: string;
+}
+
+/** What makes a column number itself, by driver. SQLite: only on a single INTEGER PRIMARY KEY (which numbers itself anyway). */
+const AUTO: Record<string, string> = { postgres: ' GENERATED BY DEFAULT AS IDENTITY', mysql: ' AUTO_INCREMENT' };
 
 /** CREATE TABLE for SQL databases; a `create` command (JSON) for MongoDB, which has no columns. */
 export function createTableSql(driver: string, table: string, cols: TableColumn[]): string {
@@ -91,8 +227,23 @@ export function createTableSql(driver: string, table: string, cols: TableColumn[
   const q = (s: string) => quoteIdent(driver, s.trim());
   const used = cols.filter((c) => c.name.trim());
   const pks = used.filter((c) => c.pk);
-  const lines = used.map((c) => `  ${q(c.name)} ${c.type.trim()}${pks.length === 1 && c.pk ? ' PRIMARY KEY' : c.nullable || c.pk ? '' : ' NOT NULL'}`);
+  // SQLite lets key columns hold NULL, except a lone INTEGER PRIMARY KEY, so the others say NOT NULL outright.
+  // Elsewhere a single-column key implies it; a multi-column key says it too, which is harmless and clear.
+  const keyNeedsNotNull = (c: TableColumn) =>
+    pks.length > 1 || (driver === 'sqlite' && !/^integer$/i.test(c.type.trim()));
+  const lines = used.map((c) => {
+    const pk = pks.length === 1 && c.pk;
+    return `  ${q(c.name)} ${c.type.trim()}` +
+      (c.auto ? AUTO[driver] ?? '' : '') +
+      ((c.pk ? keyNeedsNotNull(c) : !c.nullable) ? ' NOT NULL' : '') +
+      (c.dflt?.trim() ? ` DEFAULT ${c.dflt.trim()}` : '') +
+      (c.unique && !pk ? ' UNIQUE' : '') +
+      (pk ? ' PRIMARY KEY' + (c.auto && driver === 'sqlite' ? ' AUTOINCREMENT' : '') : '') +
+      (c.check?.trim() ? ` CHECK (${c.check.trim()})` : '');
+  });
   if (pks.length > 1) lines.push(`  PRIMARY KEY (${pks.map((c) => q(c.name)).join(', ')})`);
+  // Table-level, as MySQL ignores REFERENCES written on a column.
+  for (const c of used) if (c.ref?.table && c.ref.column) lines.push(`  FOREIGN KEY (${q(c.name)}) REFERENCES ${q(c.ref.table)} (${q(c.ref.column)})`);
   return `CREATE TABLE ${q(table)} (\n${lines.join(',\n')}\n);`;
 }
 
@@ -153,8 +304,20 @@ export function quoteHint(sql: string, error: string): string {
 
 /** UPDATE one cell of the row identified by `keys` (its primary key). `value` null sets NULL. SQL only. */
 export function updateCellSql(driver: string, table: string, column: string, value: string | null, keys: [string, string][]): string {
+  return updateRowSql(driver, table, [[column, value]], keys);
+}
+
+/** UPDATE of several columns of the one row `keys` (its primary key) picks out. */
+export function updateRowSql(driver: string, table: string, set: [string, string | null][], keys: [string, string][]): string {
   const q = (s: string) => quoteIdent(driver, s);
-  return `UPDATE ${q(table)} SET ${q(column)} = ${value === null ? 'NULL' : literal(driver, value)} WHERE ${keys.map(([k, v]) => `${q(k)} = ${literal(driver, v)}`).join(' AND ')};`;
+  const sets = set.map(([c, v]) => `${q(c)} = ${v === null ? 'NULL' : literal(driver, v)}`).join(', ');
+  return `UPDATE ${q(table)} SET ${sets} WHERE ${keys.map(([k, v]) => `${q(k)} = ${literal(driver, v)}`).join(' AND ')};`;
+}
+
+/** Deletes the one row `keys` (its primary key) picks out. */
+export function deleteRowSql(driver: string, table: string, keys: [string, string][]): string {
+  const q = (s: string) => quoteIdent(driver, s);
+  return `DELETE FROM ${q(table)} WHERE ${keys.map(([k, v]) => `${q(k)} = ${literal(driver, v)}`).join(' AND ')};`;
 }
 
 /**
