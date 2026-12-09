@@ -4,6 +4,10 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- Tables load 50 rows per page by default (was 200).
+
 ## [1.3.1] - 2026-12-04
 
 ### Fixed
