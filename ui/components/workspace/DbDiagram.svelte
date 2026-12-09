@@ -20,6 +20,8 @@
   $effect(() => {
     d.seq;
     const objs = ws.graph ? ws.objs : []; // Neo4j draws what the sidebar lists, so reload when that arrives
+    const key = ws.diagramKey(null), kept = ws.diagram(key);
+    if (kept) return void ((shape = kept.shape), (info = kept.info ?? ''), (err = ''), (step = ''));
     let gone = false;
     const say = (text: string) => { if (!gone) step = text; };
     (async () => {
@@ -36,6 +38,7 @@
         const n = Object.keys(cols).length;
         const link = ws.graph ? 'relationship' : 'foreign key column';
         info = `${fmt(n)} ${ws.noun}${n === 1 ? '' : 's'} · ${fmt(fks.length)} ${link}${fks.length === 1 ? '' : 's'} · ${Math.round(performance.now() - t0)} ms`;
+        if (n) ws.keepDiagram(key, { shape, info }); // not an empty one: Neo4j's list may still be loading
       } catch (e) {
         if (!gone) ((err = errMsg(e)), (info = ''));
       }
