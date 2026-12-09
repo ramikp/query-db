@@ -75,7 +75,7 @@ export const KINDS: Kind[] = [
   K('SQLite', 'SL', 'purple', 'Embedded & files', { driver: 'sqlite', logo: siSqlite, sub: 'Local file' }),
   K('DuckDB', 'DK', 'yellow', 'Embedded & files', { logo: siDuckdb, sub: 'Local file' }),
   K('H2', 'H2', 'gray', 'Embedded & files', { logo: siH2database, sub: 'Local file' }),
-  K('CSV / Parquet files', 'FL', 'gray', 'Embedded & files', { logo: siApacheparquet, sub: 'Local folder' }),
+  K('CSV / Parquet files', 'FL', 'gray', 'Embedded & files', { driver: 'sqlite', logo: siApacheparquet, sub: 'Local folder or file' }),
 ];
 
 /** Default tags; users can add their own (lib/tags.svelte.ts). */
@@ -104,6 +104,10 @@ export const fileName = (path: string): string => path.split(/[\\/]/).pop() || p
 
 /** A SQLite file's name for a connection: the file name without its extension (chinook.db → chinook). */
 export const fileTitle = (path: string): string => fileName(path).replace(/\.[^.]+$/, '') || fileName(path);
+
+const DATA_FILE = /\.(csv|tsv|parquet)$/i;
+/** Which tile a local file belongs to. */
+export const fileKind = (path: string): string => (DATA_FILE.test(path) ? 'CSV / Parquet files' : 'SQLite');
 
 /**
  * The better name for a SQLite connection that "Open file" named after its whole path (before Windows paths
@@ -141,7 +145,7 @@ const SCHEMES: Record<string, string> = {
 };
 
 /**
- * Turns a pasted connection URL (postgres://user:pass@host:5432/db, mysql://…, mongodb[+srv]://…, sqlite:/path, or a .sqlite/.db path)
+ * Turns a pasted connection URL (postgres://user:pass@host:5432/db, mysql://…, mongodb[+srv]://…, sqlite:/path, or a .sqlite/.db/.csv/.tsv/.parquet path)
  * into form fields. Returns null if it isn't one we understand.
  * ponytail: query parameters (sslmode=…) are ignored; the drivers already prefer TLS.
  */
@@ -149,9 +153,9 @@ export function parseUrl(raw: string): Prefill | null {
   const s = raw.trim();
   if (!s) return null;
   const empty = { host: '', port: '', user: '', password: '', srv: false };
-  if (/^sqlite:/i.test(s) || (!s.includes('://') && /\.(sqlite3?|db|db3)$/i.test(s))) {
+  if (/^sqlite:/i.test(s) || (!s.includes('://') && (/\.(sqlite3?|db|db3)$/i.test(s) || DATA_FILE.test(s)))) {
     const database = s.replace(/^sqlite:(\/\/)?/i, '');
-    return { kind: 'SQLite', name: fileTitle(database), database, ...empty };
+    return { kind: fileKind(database), name: fileTitle(database), database, ...empty };
   }
   let u: URL;
   try {

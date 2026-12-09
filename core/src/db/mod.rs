@@ -4,6 +4,7 @@ use futures_util::TryStreamExt;
 use serde::Serialize;
 use sqlx::{Column, Either, Executor, Row};
 
+pub(crate) mod files;
 pub mod mongo;
 mod mysql;
 mod postgres;

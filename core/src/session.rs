@@ -1,6 +1,6 @@
 //! The open connections, and which one the workspace shows.
 use crate::conn::{find, password, Conn};
-use crate::db::{Db, Opts};
+use crate::db::{files, Db, Opts};
 use crate::R;
 use std::{collections::HashMap, sync::Mutex};
 use tauri::{AppHandle, State};
@@ -48,7 +48,8 @@ pub(crate) fn session(state: &State<Active>) -> R<(String, Opts)> {
 
 /// Opens `conn` with `opts` and makes it current, replacing (and closing) its earlier session if it had one.
 /// Other open connections stay open.
-pub(crate) async fn open_as(state: &State<'_, Active>, conn: &Conn, opts: Opts) -> R<()> {
+pub(crate) async fn open_as(state: &State<'_, Active>, conn: &Conn, mut opts: Opts) -> R<()> {
+    opts.read_only |= conn.driver == "sqlite" && files::is_data(&conn.database); // see db/files.rs
     let db = Db::connect_in(conn, &password(&conn.id).await?, &opts).await?;
     let old = {
         let mut s = state.0.lock().unwrap();

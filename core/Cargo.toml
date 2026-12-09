@@ -29,6 +29,8 @@ futures-util = { version = "0.3", default-features = false }
 # each OS's own password store: macOS Keychain, Windows Credential Manager, Secret Service (GNOME Keyring / KWallet) on Linux
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 mongodb = "3.10"
+csv = "1"
+parquet = { version = "60.2.0", default-features = false, features = ["snap", "flate2-zlib-rs", "zstd", "lz4", "brotli"] }
 
 # macOS only, already in the tree through tauri: the native animated window resize (fit_window)
 [target.'cfg(target_os = "macos")'.dependencies]

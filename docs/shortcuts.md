@@ -7,7 +7,7 @@
 | Shortcut | Action |
 |---|---|
 | ⌘N | New connection |
-| ⌘O | Open a SQLite file |
+| ⌘O | Open a SQLite, CSV or Parquet file |
 
 ## Welcome screen and lists
 

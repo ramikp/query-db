@@ -8,6 +8,10 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 - Tables load 50 rows per page by default (was 200).
 
+### Added
+
+- Open a CSV, TSV or Parquet file (⌘O), or a folder of them, and query with SQL. Each file is a table. Data opens read-only. The diagram links `<table>_id` columns to that table's `id` when the values match.
+
 ## [1.3.1] - 2026-12-04
 
 ### Fixed
