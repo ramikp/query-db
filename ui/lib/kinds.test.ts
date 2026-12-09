@@ -32,6 +32,8 @@ test('mysql without database names the connection after the host', () => {
 });
 
 test('sqlite forms', () => {
+  expect(parseUrl('~/data/sales.CSV')).toMatchObject({ kind: 'CSV / Parquet files', name: 'sales' });
+  expect(parseUrl('/tmp/events.parquet')).toMatchObject({ kind: 'CSV / Parquet files', database: '/tmp/events.parquet' });
   expect(parseUrl('sqlite:///Users/me/notes.sqlite')).toMatchObject({ kind: 'SQLite', name: 'notes', database: '/Users/me/notes.sqlite' });
   expect(parseUrl('~/data/app.db')).toMatchObject({ kind: 'SQLite', name: 'app', database: '~/data/app.db' });
   expect(parseUrl('C:\\Users\\me\\shop.sqlite')).toMatchObject({ kind: 'SQLite', name: 'shop' });

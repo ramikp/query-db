@@ -1,12 +1,12 @@
-use super::{err, Opts};
+use super::{err, files, Opts};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 
-/// `database` is the file path.
+/// `database` is the file path, or a data folder (files.rs).
 pub(super) async fn connect(database: &str, opts: &Opts) -> Result<SqlitePool, String> {
-    let path = match database.strip_prefix("~/") {
-        Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
-        None => database.to_string(),
-    };
+    let path = files::expand(database);
+    if files::is_data(&path) {
+        return files::load(&path).await;
+    }
     let o = SqliteConnectOptions::new().filename(path).read_only(opts.read_only);
     SqlitePoolOptions::new().max_connections(1).connect_with(o).await.map_err(err)
 }

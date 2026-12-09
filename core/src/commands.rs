@@ -1,6 +1,6 @@
 //! The Tauri commands the UI calls (see ui/lib/api.ts), except the window one.
 use crate::conn::{find, keychain, load, save, Conn};
-use crate::db::{mongo, Db, Grid, Opts};
+use crate::db::{files, mongo, Db, Grid, Opts};
 use crate::session::{active, open_as, reopen, session, Active, Run, Running};
 use crate::R;
 use serde::Serialize;
@@ -149,6 +149,10 @@ pub(crate) async fn use_schema(app: AppHandle, state: State<'_, Active>, name: S
 
 #[tauri::command]
 pub(crate) async fn set_read_only(app: AppHandle, state: State<'_, Active>, on: bool) -> R<()> {
+    let conn = find(&app, &session(&state)?.0)?;
+    if !on && conn.driver == "sqlite" && files::is_data(&conn.database) {
+        return Err("CSV and Parquet data is read-only".into());
+    }
     reopen(&app, &state, |o| Opts { read_only: on, ..o }).await
 }
 

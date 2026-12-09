@@ -13,13 +13,14 @@
   import { isDesktop } from '../lib/api';
   import { allTags } from '../lib/tags.svelte';
 
-  let { conns, openIds, error, onnew, onurl, onopenfile, onopen, onedit }: {
+  let { conns, openIds, error, onnew, onurl, onopenfile, onopenfolder, onopen, onedit }: {
     conns: Conn[]; // every saved connection, most recently used first
     openIds: string[]; // still connected in the background
     error: string;
     onnew: () => void; // the database picker
     onurl: (p: Prefill) => void; // the connection form, filled from a URL
     onopenfile: () => void;
+    onopenfolder: () => void;
     onopen: (id: string) => Promise<void>;
     onedit: (c: Conn) => void;
   } = $props();
@@ -29,6 +30,7 @@
   let connecting = $state<string | null>(null);
   let listEl = $state<HTMLDivElement>();
   let version = $state('');
+  let opening = $state(false); // the Open menu
   const SUPPORTED = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'MongoDB', 'Supabase'];
   if (isDesktop) getVersion().then((v) => (version = v), () => {});
 
@@ -182,7 +184,18 @@
       {#if error}<p class="error sel-text" role="alert">{error}</p>{/if}
       <footer>
         <button onclick={onnew}><Icon name="plus" size={14} stroke={2.2} />New connection<kbd>{keys('⌘N')}</kbd></button>
-        <button onclick={onopenfile}><Icon name="folder" size={14} />Open SQLite file<kbd>{keys('⌘O')}</kbd></button>
+        <!-- The system picker takes files or folders, not both, so Open asks which. ⌘O goes straight to a file. -->
+        <div class="menu-wrap" onfocusout={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) opening = false; }}
+          onkeydown={(ev) => { if (ev.key === 'Escape') opening = false; }} role="presentation">
+          <!-- WebKit doesn't focus a clicked button, so focus it here: leaving it is what closes the menu. -->
+          <button aria-haspopup="true" aria-expanded={opening} onclick={(ev) => { ev.currentTarget.focus(); opening = !opening; }}><Icon name="folder" size={14} />Open<kbd>{keys('⌘O')}</kbd></button>
+          {#if opening}
+            <div class="menu">
+              <button onmousedown={(ev) => ev.preventDefault()} onclick={() => { opening = false; onopenfile(); }}>File…<small>SQLite, CSV, Parquet</small></button>
+              <button onmousedown={(ev) => ev.preventDefault()} onclick={() => { opening = false; onopenfolder(); }}>Folder…<small>CSV, Parquet</small></button>
+            </div>
+          {/if}
+        </div>
         <span class="theme" data-tips-up><ThemeToggle compact /></span>
       </footer>
     </div>
@@ -296,6 +309,10 @@
   footer button:hover { background: var(--hover); color: var(--text); }
   footer button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   footer :global(svg) { color: var(--text-3); }
+
+  /* .menu (app.css) drops downwards; the footer's has to open upwards. */
+  footer .menu { top: auto; right: auto; bottom: calc(100% + 6px); left: 0; min-width: 230px; }
+  .menu small { font-size: 11px; color: var(--text-3); }
 
   kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: var(--hover); color: var(--text-3); font: 500 11px -apple-system, system-ui, sans-serif; }
 

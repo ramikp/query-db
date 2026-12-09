@@ -6,7 +6,7 @@
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
   import { api, errMsg, isDesktop, DESKTOP_ONLY, type Conn } from './lib/api';
-  import { fileTitle, repairedName, type Prefill } from './lib/kinds';
+  import { fileTitle, fileKind, fileName, repairedName, type Prefill } from './lib/kinds';
   import Welcome from './pages/Welcome.svelte';
   import DatabasePicker from './pages/DatabasePicker.svelte';
   import ConnectionDialog from './components/connections/ConnectionDialog.svelte';
@@ -124,16 +124,17 @@
     reload();
   }
 
-  /** ⌘O / "Open file": pick a SQLite file, reuse its saved connection or create one, and open it. */
-  async function openFile() {
+  /** ⌘O / "Open file": pick a SQLite, CSV or Parquet file (or, with `directory`, a folder of data files),
+   *  reuse its saved connection or create one, and open it. */
+  async function openFile(directory = false) {
     if (!isDesktop) return void (error = DESKTOP_ONLY);
     let path: string | null;
     try {
       path = (await openDialog({
         multiple: false,
-        directory: false,
-        title: 'Open a SQLite database',
-        filters: [{ name: 'SQLite database', extensions: ['sqlite', 'sqlite3', 'db', 'db3', 's3db'] }],
+        directory,
+        title: directory ? 'Open a folder of CSV or Parquet files' : 'Open a database or data file',
+        filters: [{ name: 'SQLite, CSV or Parquet', extensions: ['sqlite', 'sqlite3', 'db', 'db3', 's3db', 'csv', 'tsv', 'parquet'] }],
       })) as string | null;
     } catch (e) {
       error = `Could not open the file picker: ${errMsg(e)}`;
@@ -143,7 +144,7 @@
     try {
       let c = conns.find((x) => x.driver === 'sqlite' && x.database === path);
       c ??= await track(api.saveConnection(
-        { id: '', name: fileTitle(path), driver: 'sqlite', kind: 'SQLite', tags: ['LOCAL'], host: '', port: '', user: '', database: path },
+        { id: '', name: directory ? fileName(path) : fileTitle(path), driver: 'sqlite', kind: directory ? 'CSV / Parquet files' : fileKind(path), tags: ['LOCAL'], host: '', port: '', user: '', database: path },
         null,
       ));
       await reload();
@@ -259,7 +260,8 @@
           {error}
           onnew={newConnection}
           onurl={(p) => edit(null, undefined, p)}
-          onopenfile={openFile}
+          onopenfile={() => openFile()}
+          onopenfolder={() => openFile(true)}
           onopen={openHere}
           onedit={(c) => edit(c)}
         />
