@@ -4,15 +4,17 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
-### Changed
-
-- Tables load 50 rows per page by default (was 200).
+## [1.4.0] - 2026-12-09
 
 ### Added
 
 - Diagrams and table views are kept once loaded. Refresh (⌘R) reads them again.
 - Neo4j connections: browse node labels and relationship types, run Cypher, and see a diagram of how labels relate.
 - Open a CSV, TSV or Parquet file (⌘O), or a folder of them, and query with SQL. Each file is a table. Data opens read-only. The diagram links `<table>_id` columns to that table's `id` when the values match.
+
+### Changed
+
+- Tables load 50 rows per page by default (was 200).
 
 ## [1.3.1] - 2026-12-04
 
@@ -88,6 +90,7 @@ First stable release.
 - Read-only mode, and light, dark and system themes.
 - Builds for macOS, Windows and Linux.
 
+[1.4.0]: https://github.com/ramikp/query-db/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/ramikp/query-db/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/ramikp/query-db/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/ramikp/query-db/compare/v1.1.0...v1.2.0
