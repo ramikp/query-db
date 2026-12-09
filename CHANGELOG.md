@@ -4,6 +4,13 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-09
+
+### Changed
+
+- macOS builds are ad-hoc signed, and signed and notarized once Apple credentials are set up.
+- Releases ship only the macOS DMGs (Apple Silicon and Intel), the Windows x64 installer and the Linux x64 AppImage.
+
 ## [1.4.0] - 2026-12-09
 
 ### Added
