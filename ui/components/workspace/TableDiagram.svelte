@@ -1,8 +1,9 @@
 <script lang="ts">
   // A table tab's Diagram view: the table, the tables it references (left) and the ones that reference it (right).
-  // Click another table to show its diagram.
+  // Click another table to show its diagram. Neo4j: a label, with the labels it has relationships to and from.
   import { api, errMsg } from '../../lib/api';
   import { colsOf, fksOf, foreignKeysSql, layout, type Layout } from '../../lib/diagram';
+  import { loadGraph } from '../../lib/graph';
   import { loadTable, ws } from '../../lib/workspace.svelte';
   import DiagramCanvas from './DiagramCanvas.svelte';
 
@@ -14,10 +15,16 @@
   $effect(() => {
     seq;
     const t = table;
+    const objs = ws.graph ? ws.objs : [];
     let gone = false;
     (async () => {
       err = '';
       try {
+        if (ws.graph) {
+          const g = await loadGraph(objs);
+          if (!gone) shape = layout(t, g.fks.filter((f) => f[0] === t || f[2] === t), g.cols);
+          return;
+        }
         const sql = foreignKeysSql(ws.conn.driver, t);
         const fks = sql ? fksOf((await api.runQuery(sql, 0)).grid) : [];
         const names = [...new Set([t, ...fks.flatMap((f) => [f[0], f[2]])])];
@@ -47,7 +54,7 @@
   {#if err}
     <div class="error sel-text">{err}</div>
   {:else if shape}
-    <DiagramCanvas {shape} name="{table}-diagram" onopen={open} hint={shape.boxes.length === 1 ? `No foreign keys to or from ${table}.` : ''} />
+    <DiagramCanvas {shape} name="{table}-diagram" onopen={open} hint={shape.boxes.length === 1 ? `No ${ws.graph ? 'relationships' : 'foreign keys'} to or from ${table}.` : ''} />
   {/if}
 </div>
 

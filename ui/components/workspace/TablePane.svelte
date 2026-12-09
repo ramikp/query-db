@@ -11,12 +11,11 @@
 
   const t = $derived(ws.curT!); // only shown while a table tab is active
   const driver = $derived(ws.conn.driver);
-
   const VIEWS: [View, string][] = [['data', 'Data'], ['structure', 'Structure'], ['indexes', 'Indexes'], ['diagram', 'Diagram']];
   let adding = $state<'' | 'row' | 'column' | 'index'>('');
   // What the footer's Add button adds in this view, and its label; none on views and Mongo structure.
   const add = $derived<[typeof adding, string] | null>(
-    t.kind === 'view' ? null
+    t.kind === 'view' || ws.graph ? null
     : t.view === 'data' ? ['row', ws.mongo ? 'document' : 'row']
     : t.view === 'structure' ? (ws.mongo ? null : ['column', 'column'])
     : t.view === 'indexes' ? ['index', 'index']
@@ -24,7 +23,7 @@
   );
 
   // Data view of a SQL table: new rows are typed into the grid; MongoDB documents keep the dialog (any JSON shape).
-  const inline = $derived(t.view === 'data' && t.kind === 'table' && !ws.mongo);
+  const inline = $derived(t.view === 'data' && t.kind === 'table' && !ws.mongo); // Neo4j kinds are never 'table'
   let addingInline = $state(false);
   function addClicked() {
     if (add?.[0] === 'row' && inline) addingInline = true;
@@ -72,7 +71,7 @@
         data-tip="{prefs.rowNumbers ? 'Hide' : 'Show'} row numbers" data-tip-pos="start" onclick={toggleRowNumbers}>#</button>
     <div class="seg" role="group" aria-label="View">
       {#each VIEWS as [v, label] (v)}
-        {#if (v !== 'indexes' || t.kind !== 'view') && (v !== 'diagram' || !ws.mongo)}
+        {#if (v !== 'indexes' || t.kind !== 'view') && (v !== 'diagram' || !(ws.mongo || t.kind === 'relationship'))}
           <button class:on={t.view === v} aria-pressed={t.view === v} onclick={() => setView(v)}>{label}</button>
         {/if}
       {/each}
@@ -83,7 +82,7 @@
   </div>
   <span class="info">{t.info}</span>
   <div class="end">
-    {#if t.view === 'structure'}
+    {#if t.view === 'structure' && !ws.graph}
       <button class="btn danger" disabled={ws.readOnly} data-tip={ws.readOnly ? RO : undefined} data-tip-pos="end" onclick={() => (ws.dropping = { name: t.name, kind: t.kind })}><Icon name="trash" size={13} />Drop {t.kind}</button>
     {/if}
     {#if t.view === 'data' && allCols.length}

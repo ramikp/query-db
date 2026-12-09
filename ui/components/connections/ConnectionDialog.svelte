@@ -42,6 +42,7 @@
   const k = $derived(kindOf(kind));
   const lite = $derived(k.driver === 'sqlite');
   const mongo = $derived(k.driver === 'mongodb');
+  const neo = $derived(k.driver === 'neo4j');
 
   // Paste a URL (postgres://user:pass@host:5432/db, a SQLite path…) and the fields below fill in from it.
   let url = $state('');
@@ -49,7 +50,7 @@
   function fromUrl() {
     if (!url.trim()) return void (urlNote = null);
     const p = parseUrl(url);
-    if (!p) return void (urlNote = { text: 'Not a URL QueryDB can read. Start it with postgres://, mysql://, mariadb://, mongodb://, or paste a SQLite file path.', ok: false });
+    if (!p) return void (urlNote = { text: 'Not a URL QueryDB can read. Start it with postgres://, mysql://, mariadb://, mongodb://, neo4j:// or bolt://, or paste a SQLite file path.', ok: false });
     // keep a more specific kind (Supabase, Neon…) when the URL is for the same driver
     if (kindOf(p.kind).driver !== k.driver) kind = p.kind;
     if (!name.trim()) name = p.name;
@@ -65,7 +66,7 @@
   const current = (): Conn => ({
     id: savedId, name: name.trim(), driver: k.driver ?? 'postgres', kind, tags: [...tags], // only kinds with a driver get here
     host: host.trim(), port: port.trim() || String(k.port ?? ''), user: user.trim() || k.user || '', database: database.trim(),
-    srv: mongo && srv,
+    srv: (mongo || neo) && srv,
   });
   // null = keep the stored password (edit mode, field left empty)
   const pw = () => (conn && !password ? null : password);
@@ -131,7 +132,7 @@
       {#if !conn}
         <div class="url">
           <input class="mono" bind:value={url} oninput={fromUrl} aria-label="Connection string (optional)" spellcheck="false"
-            placeholder="Paste connection string: {lite ? (k.label === 'SQLite' ? '~/data/app.sqlite' : '~/data/exports') : mongo ? 'mongodb+srv://user:pass@host/db' : 'postgres://user:pass@host:5432/db'}" />
+            placeholder="Paste connection string: {lite ? (k.label === 'SQLite' ? '~/data/app.sqlite' : '~/data/exports') : mongo ? 'mongodb+srv://user:pass@host/db' : neo ? 'neo4j+s://user:pass@host' : 'postgres://user:pass@host:5432/db'}" />
           {#if urlNote}<small class:ok={urlNote.ok} class:err={!urlNote.ok}>{urlNote.text}</small>{/if}
         </div>
         <div class="or">or fill in manually</div>
@@ -178,8 +179,11 @@
           {/if}
           <label class="row">
             <span>Database</span>
-            <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : 'optional'} />
+            <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : neo ? 'default: neo4j' : 'optional'} />
           </label>
+          {#if neo}
+            <label class="row check"><span>TLS</span><input type="checkbox" bind:checked={srv} /> Encrypted (neo4j+s://), for Aura</label>
+          {/if}
           {#if mongo}
             <label class="row check"><span>SRV</span><input type="checkbox" bind:checked={srv} /> DNS seed list (mongodb+srv://), for Atlas</label>
           {/if}

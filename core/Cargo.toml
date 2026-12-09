@@ -31,6 +31,9 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 mongodb = "3.10"
 csv = "1"
 parquet = { version = "60.2.0", default-features = false, features = ["snap", "flate2-zlib-rs", "zstd", "lz4", "brotli"] }
+neo4rs = "0.8"
+chrono = { version = "0.4", default-features = false }
+tokio = { version = "1", features = ["time"] }
 
 # macOS only, already in the tree through tauri: the native animated window resize (fit_window)
 [target.'cfg(target_os = "macos")'.dependencies]

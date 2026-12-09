@@ -8,9 +8,9 @@
 <div class="empty">
   <div class="art"><EmptyTables /></div>
   <h2>Connected to {ws.conn.name}</h2>
-  <p>Pick a table on the left to browse its rows, or start a query with <kbd>{keys('⌘T')}</kbd>.</p>
+  <p>Pick a {ws.noun} on the left to browse it, or start a query with <kbd>{keys('⌘T')}</kbd>.</p>
   <div class="actions">
-    <button class="btn" onclick={() => ws.findTick++}>Find a table <kbd>{keys('⌘K')}</kbd></button>
+    <button class="btn" onclick={() => ws.findTick++}>Find a {ws.noun} <kbd>{keys('⌘K')}</kbd></button>
   </div>
 </div>
 

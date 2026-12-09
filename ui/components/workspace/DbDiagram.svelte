@@ -1,8 +1,10 @@
 <script lang="ts">
   // The database diagram tab: every table and every foreign key of the database (Postgres: of the current schema).
+  // Neo4j: every label and the relationships between them.
   // Starts zoomed to fit; hover a table to bring out its keys, click one to open it.
   import { api, errMsg } from '../../lib/api';
   import { allColumnsSql, columnsByTable, fksOf, foreignKeysSql, layoutAll, type Layout } from '../../lib/diagram';
+  import { loadGraph } from '../../lib/graph';
   import { fmt, ws } from '../../lib/workspace.svelte';
   import DiagramCanvas from './DiagramCanvas.svelte';
 
@@ -15,26 +17,32 @@
 
   $effect(() => {
     d.seq;
+    const objs = ws.graph ? ws.objs : []; // Neo4j draws what the sidebar lists, so reload when that arrives
     let gone = false;
     (async () => {
       err = '';
       info = 'Loading…';
       try {
-        const driver = ws.conn.driver, fkSql = foreignKeysSql(driver, null), colSql = allColumnsSql(driver);
-        if (!fkSql || !colSql) throw new Error('Diagrams need foreign keys, which this database doesn’t have.');
         const t0 = performance.now();
-        const fks = fksOf((await api.runQuery(fkSql, 0)).grid);
-        const cols = columnsByTable((await api.runQuery(colSql, 0)).grid, fks);
+        const { fks, cols } = ws.graph ? await loadGraph(objs) : await keys();
         if (gone) return;
         shape = layoutAll(fks, cols);
         const n = Object.keys(cols).length;
-        info = `${fmt(n)} table${n === 1 ? '' : 's'} · ${fmt(fks.length)} foreign key column${fks.length === 1 ? '' : 's'} · ${Math.round(performance.now() - t0)} ms`;
+        const link = ws.graph ? 'relationship' : 'foreign key column';
+        info = `${fmt(n)} ${ws.noun}${n === 1 ? '' : 's'} · ${fmt(fks.length)} ${link}${fks.length === 1 ? '' : 's'} · ${Math.round(performance.now() - t0)} ms`;
       } catch (e) {
         if (!gone) ((err = errMsg(e)), (info = ''));
       }
     })();
     return () => (gone = true);
   });
+
+  async function keys() {
+    const driver = ws.conn.driver, fkSql = foreignKeysSql(driver, null), colSql = allColumnsSql(driver);
+    if (!fkSql || !colSql) throw new Error('Diagrams need foreign keys, which this database doesn’t have.');
+    const fks = fksOf((await api.runQuery(fkSql, 0)).grid);
+    return { fks, cols: columnsByTable((await api.runQuery(colSql, 0)).grid, fks) };
+  }
 
   const open = (name: string) => ws.pick(ws.objs.find((o) => o.name === name) ?? { name, kind: 'table' });
 
@@ -52,12 +60,12 @@
   {#if err}
     <div class="error sel-text">{err}</div>
   {:else if shape}
-    <DiagramCanvas {shape} name="{ws.dbName ?? ws.conn.name}-diagram" onopen={open} fit hint={shape.boxes.length ? '' : 'No tables yet.'} />
+    <DiagramCanvas {shape} name="{ws.dbName ?? ws.conn.name}-diagram" onopen={open} fit hint={shape.boxes.length ? '' : `No ${ws.noun}s yet.`} />
   {/if}
 </div>
 <footer>
   <span class="title">Database diagram{ws.dbName ? ` · ${ws.dbName}` : ''}</span>
-  <input class="find" bind:value={find} placeholder="Find a table" aria-label="Find a table" spellcheck="false"
+  <input class="find" bind:value={find} placeholder="Find a {ws.noun}" aria-label="Find a {ws.noun}" spellcheck="false"
     onkeydown={(ev) => ev.key === 'Enter' && locate()} />
   <span class="info">{info}</span>
 </footer>

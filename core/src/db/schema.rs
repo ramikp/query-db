@@ -1,5 +1,5 @@
 //! What's on the server: objects, columns, indexes, databases, schemas, server info.
-use super::{err, mongo, mysql, postgres, sqlite, Db, Grid};
+use super::{err, mongo, mysql, neo4j, postgres, sqlite, Db, Grid};
 
 /// The first column of every row, NULLs skipped.
 fn first(g: Grid) -> Vec<String> {
@@ -17,14 +17,16 @@ impl Db {
 
     /// Columns: name, kind (table | view | function | collection)
     pub async fn objects(&self) -> Result<Grid, String> {
-        if let Db::Mongo(c, db) = self {
-            return mongo::objects(c, db).await;
+        match self {
+            Db::Mongo(c, db) => return mongo::objects(c, db).await,
+            Db::Neo(g, db, _) => return neo4j::objects(g, db).await,
+            _ => {}
         }
         self.query(match self {
             Db::Pg(_) => postgres::OBJECTS,
             Db::My(_) => mysql::OBJECTS,
             Db::Lite(_) => sqlite::OBJECTS,
-            Db::Mongo(..) => unreachable!(),
+            Db::Mongo(..) | Db::Neo(..) => unreachable!(),
         })
         .await
     }
@@ -36,6 +38,7 @@ impl Db {
             Db::Pg(_) => (postgres::CURRENT_DATABASE, postgres::DATABASES),
             Db::My(_) => (mysql::CURRENT_DATABASE, mysql::DATABASES),
             Db::Lite(_) => return Ok((None, vec![])),
+            Db::Neo(_, db, _) => return Ok((Some(db.clone()), vec![])), // no switching yet
         };
         Ok((first(self.query(current).await?).pop(), first(self.query(all).await?)))
     }
@@ -55,6 +58,7 @@ impl Db {
                 let [v, s, u] = mongo::info(c, db).await;
                 [v, s, u, None]
             }
+            Db::Neo(g, db, _) => [neo4j::version(g, db).await, None, None, None],
         }
     }
 
@@ -77,30 +81,34 @@ impl Db {
 
     /// Columns: name, columns, unique (YES / NO)
     pub async fn indexes(&self, table: &str) -> Result<Grid, String> {
-        if let Db::Mongo(c, db) = self {
-            return mongo::indexes(c, db, table).await;
+        match self {
+            Db::Mongo(c, db) => return mongo::indexes(c, db, table).await,
+            Db::Neo(g, db, _) => return neo4j::indexes(g, db, table).await,
+            _ => {}
         }
         let t = self.literal(table);
         self.query(&match self {
             Db::Pg(_) => postgres::indexes(&t),
             Db::My(_) => mysql::indexes(&t),
             Db::Lite(_) => sqlite::indexes(&t),
-            Db::Mongo(..) => unreachable!(),
+            Db::Mongo(..) | Db::Neo(..) => unreachable!(),
         })
         .await
     }
 
     /// Columns: name, type, nullable, default, key
     pub async fn structure(&self, table: &str) -> Result<Grid, String> {
-        if let Db::Mongo(c, db) = self {
-            return mongo::structure(c, db, table).await;
+        match self {
+            Db::Mongo(c, db) => return mongo::structure(c, db, table).await,
+            Db::Neo(g, db, _) => return neo4j::structure(g, db, table).await,
+            _ => {}
         }
         let t = self.literal(table);
         self.query(&match self {
             Db::Pg(_) => postgres::structure(&t),
             Db::My(_) => mysql::structure(&t),
             Db::Lite(_) => sqlite::structure(&t),
-            Db::Mongo(..) => unreachable!(),
+            Db::Mongo(..) | Db::Neo(..) => unreachable!(),
         })
         .await
     }

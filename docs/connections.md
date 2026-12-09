@@ -18,7 +18,7 @@ mongodb+srv://user:password@cluster0.ab1cd.mongodb.net/test
 
 The connection dialog opens with every field filled in, including the password if the URL has one. QueryDB also recognises the service from the host name (Supabase, Neon, Atlas and so on).
 
-QueryDB reads URLs that start with `postgres://`, `mysql://`, `mariadb://`, `mongodb://` or `mongodb+srv://`, and SQLite, CSV, TSV or Parquet file paths.
+QueryDB reads URLs that start with `postgres://`, `mysql://`, `mariadb://`, `mongodb://`, `mongodb+srv://`, `neo4j://`, `neo4j+s://` or `bolt://`, and SQLite, CSV, TSV or Parquet file paths.
 
 ### Step by step
 
@@ -33,6 +33,12 @@ QueryDB reads URLs that start with `postgres://`, `mysql://`, `mariadb://`, `mon
    - **Database**: optional for SQL databases. For MongoDB, the database to browse (default `test`).
 4. Click **Test** to check it works. QueryDB shows how fast the server responded.
 5. Click **Connect** to save and open it, or **Save** to keep it for later.
+
+### Neo4j
+
+Pick **Neo4j**, enter the host, port (7687), user and password, and tick **TLS** for hosted services such as Aura. The database is `neo4j` unless you name another.
+
+The sidebar lists node labels and relationship types; open one to see its nodes or relationships. Query tabs run Cypher, one statement at a time. Changing data is done with Cypher: there are no grid edits or table forms. The diagram shows each label with its properties and a line for each relationship to another label, found from up to 1,000 relationships of each type. On a read-only connection, changes are refused. Indexes need Neo4j 5.
 
 ### CSV and Parquet files
 

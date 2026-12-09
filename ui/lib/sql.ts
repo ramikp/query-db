@@ -4,6 +4,7 @@ import { format } from 'sql-formatter';
  * Throws on text it can't parse, so a query is never half-rewritten. */
 export function beautify(driver: string, src: string): string {
   if (driver === 'mongodb') return JSON.stringify(JSON.parse(src), null, 2);
+  if (driver === 'neo4j') return src; // the formatter would mangle Cypher
   const language = driver === 'postgres' ? 'postgresql' : driver === 'mysql' ? 'mysql' : 'sqlite';
   return format(src, { language, keywordCase: 'upper', tabWidth: 2 });
 }

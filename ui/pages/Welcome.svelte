@@ -31,7 +31,7 @@
   let listEl = $state<HTMLDivElement>();
   let version = $state('');
   let opening = $state(false); // the Open menu
-  const SUPPORTED = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'MongoDB', 'Supabase'];
+  const SUPPORTED = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'MongoDB', 'Neo4j', 'Supabase'];
   if (isDesktop) getVersion().then((v) => (version = v), () => {});
 
   let tag = $state('All');
