@@ -14,7 +14,7 @@ function load<T>(key: string, fallback: T): T {
 export const prefs = $state({
   rowNumbers: localStorage.getItem(ROW_NUMBERS) === '1', // the grid's numbered first column; off by default
   hidden: load<Record<string, string[]>>(HIDDEN, {}), // "<connection id>/<table>" → its hidden columns
-  pageSize: 200, // rows per page when browsing a table (set below from what was saved)
+  pageSize: 50, // rows per page when browsing a table (set below from what was saved)
 });
 
 export function toggleRowNumbers() {
@@ -36,7 +36,7 @@ export function setHiddenColumns(conn: string, table: string, cols: string[]) {
 
 const PAGE_SIZE = 'querydb.pageSize';
 export const PAGE_SIZES = [50, 100, 200, 500, 1000];
-prefs.pageSize = PAGE_SIZES.includes(+(localStorage.getItem(PAGE_SIZE) ?? '')) ? +localStorage.getItem(PAGE_SIZE)! : 200;
+prefs.pageSize = PAGE_SIZES.includes(+(localStorage.getItem(PAGE_SIZE) ?? '')) ? +localStorage.getItem(PAGE_SIZE)! : 50;
 
 export function setPageSize(n: number) {
   prefs.pageSize = n;
