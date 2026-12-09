@@ -1,6 +1,6 @@
 # QueryDB
 
-A fast, native, open-source database client for **macOS**, **Windows** and **Linux**. It connects to **PostgreSQL**, **MySQL**, **MariaDB**, **SQLite** and **MongoDB**, plus services that speak their protocols: Supabase, Neon, CockroachDB, YugabyteDB, Amazon Aurora, Google Cloud SQL, TiDB, PlanetScale and MongoDB Atlas.
+A fast, native, open-source database client for **macOS**, **Windows** and **Linux**. It connects to **PostgreSQL**, **MySQL**, **MariaDB**, **SQLite**, **MongoDB** and **Neo4j**, opens **CSV** and **Parquet** files, and works with services that speak their protocols: Supabase, Neon, CockroachDB, YugabyteDB, Amazon Aurora, Google Cloud SQL, TiDB, PlanetScale and MongoDB Atlas.
 
 - **Native and small.** A Tauri 2 app on the operating system's own webview, with no Electron.
 - **Never freezes.** Every database call runs asynchronously, so the window stays responsive during slow queries.
