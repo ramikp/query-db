@@ -18,6 +18,8 @@
     seq;
     const t = table;
     const objs = ws.graph ? ws.objs : [];
+    const key = ws.diagramKey(t), kept = ws.diagram(key);
+    if (kept) return void ((shape = kept.shape), (err = ''), (step = ''));
     let gone = false;
     const say = (text: string) => { if (!gone) step = text; };
     /** The last step: draws, unless another table was asked for meanwhile. */
@@ -26,6 +28,7 @@
       await painted();
       if (gone) return;
       shape = make();
+      if (!ws.graph || objs.length) ws.keepDiagram(key, { shape }); // Neo4j's list may still be loading
     };
     (async () => {
       err = '';

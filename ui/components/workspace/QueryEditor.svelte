@@ -4,7 +4,7 @@
   import { save as saveDialog } from '@tauri-apps/plugin-dialog';
   import { api, errMsg, toCsv } from '../../lib/api';
   import { beautify, editableTable, highlight, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
-  import { fmt, ws } from '../../lib/workspace.svelte';
+  import { fmt, ws, stalePages } from '../../lib/workspace.svelte';
   import { fileName } from '../../lib/kinds';
   import Grid from '../shared/Grid.svelte';
   import Icon from '../icons/Icon.svelte';
@@ -67,7 +67,10 @@
     const table = mongo || ws.graph ? null : editableTable(ws.conn!.driver, s);
     const ranAt = at;
     try {
-      const p = await ws.track(api.runQuery(s, limit, tab.run));
+      // may change what a diagram shows (over-matching only costs one rebuild)
+      if (/\b(create|alter|drop|rename|merge|delete|remove|set)\b/i.test(s)) ws.staleDiagrams();
+      stalePages(); // any query may change data, so tables are read again
+      const p = await ws.track(api.runQuery(s, limit, tab.run).finally(stalePages));
       tab.res = p.grid;
       tab.edit = table ? { table, at: ranAt } : undefined;
       tab.err = '';

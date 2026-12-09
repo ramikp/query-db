@@ -4,6 +4,7 @@ import { api, errMsg, type Conn, type Grid as G } from './api';
 import { QueryHistory } from './history.svelte';
 import { counts, summary, type Pending } from './pending';
 import { ask } from '@tauri-apps/plugin-dialog';
+import type { Layout } from './diagram';
 import { prefs } from './prefs.svelte';
 import { idColumn, nextColumnName, typesFor, untitledName, type TableColumn } from './sql';
 
@@ -48,9 +49,33 @@ const rowsInfo = (from: number, n: number, total: string | null, ms: number) => 
 };
 
 export const loadTable = (t: TableTab) => ws.track(fetchTable(t));
+
+// What table tabs have already read, so going back to a view or page doesn't ask the database again.
+// Emptied by Refresh and by anything run here; the footer says when what's shown is a kept copy.
+type Kept = Pick<TableTab, 'res' | 'total' | 'more' | 'types' | 'info'>;
+const pages = new Map<string, Kept>();
+const KEEP = 50; // views / pages, oldest dropped first
+let epoch = 0; // a load that started before the pages were emptied isn't kept
+const pageKey = (t: TableTab) =>
+  JSON.stringify([ws.conn.id, ws.dbName, ws.schemas.current, t.name, t.view, ...(t.view === 'data' ? [t.page, prefs.pageSize] : [])]);
+export function stalePages() {
+  epoch++;
+  pages.clear();
+}
+function keepPage(key: string, at: number, t: TableTab) {
+  if (at !== epoch) return;
+  pages.set(key, { res: $state.snapshot(t.res), total: t.total, more: t.more, types: $state.snapshot(t.types), info: t.info });
+  if (pages.size > KEEP) pages.delete(pages.keys().next().value!);
+}
+
 async function fetchTable(t: TableTab) {
   const s = ++t.seq, name = t.name; // drops responses that arrive after a newer request for this tab
   if (t.view === 'diagram') return void (t.info = ''); // TableDiagram loads its own (seq tells it to)
+  const key = pageKey(t), at = epoch, kept = pages.get(key);
+  if (kept) {
+    Object.assign(t, structuredClone(kept), { err: '', info: [kept.info, 'cached, Refresh to reload'].filter(Boolean).join(' · ') });
+    return;
+  }
   t.info = 'Loading…';
   try {
     if (t.view !== 'data') {
@@ -71,6 +96,7 @@ async function fetchTable(t: TableTab) {
       t.info = rowsInfo(from, n, t.total, p.ms);
     }
     t.err = '';
+    keepPage(key, at, t);
   } catch (e) {
     if (s !== t.seq) return;
     t.err = errMsg(e);
@@ -138,7 +164,19 @@ class Workspace {
     return { hist, objs, objErr, filter, tabs, tab, dbs, schemas, info, readOnly, queryNo: this.#queryNo };
   }
 
-  forget = (id: string) => this.#kept.delete(id);
+  forget = (id: string) => {
+    this.#kept.delete(id);
+    for (const m of [this.#diagrams, pages]) for (const k of m.keys()) if (k.startsWith(`[${JSON.stringify(id)},`)) m.delete(k);
+  };
+
+  // Diagrams already made, so going back to one doesn't read the whole database again. Thrown away on Refresh,
+  // disconnect, and anything run here that may have changed the tables. Not reactive: an effect mustn't rerun on it.
+  #diagrams = new Map<string, { shape: Layout; info?: string }>();
+  /** `table` null: the whole database's. */
+  diagramKey = (table: string | null) => JSON.stringify([this.conn.id, this.dbName, this.schemas.current, table]);
+  diagram = (key: string) => this.#diagrams.get(key);
+  keepDiagram = (key: string, d: { shape: Layout; info?: string }) => void this.#diagrams.set(key, d);
+  staleDiagrams = () => this.#diagrams.clear();
 
   open(conn: Conn) {
     if (this.conn) this.#kept.set(this.conn.id, this.snapshot());
@@ -295,6 +333,8 @@ class Workspace {
   /** Runs SQL the app wrote for you (a grid edit, a dialog, a new table) and logs it in history, failed or not. */
   change = async (what: string, sql: string) => {
     const hist = this.hist; // the connection it ran on, even if you switch away meanwhile
+    this.staleDiagrams();
+    stalePages();
     try {
       const p = await api.runQuery(sql, 0);
       const n = p.grid.affected;
@@ -303,6 +343,8 @@ class Workspace {
     } catch (err) {
       hist.remember(sql, false, errMsg(err).split('\n')[0], undefined, what);
       throw err;
+    } finally {
+      stalePages(); // again: something may have been read while it ran
     }
   };
 
@@ -377,6 +419,8 @@ class Workspace {
 
   /** Refresh button. A local refresh beats the progress fill's 150ms delay, so it's held for 600ms: a click you can see. */
   refresh = () => {
+    this.staleDiagrams();
+    stalePages();
     this.#busy('Refreshing…', [
       this.track(new Promise((r) => setTimeout(r, 600))),
       this.loadObjects(),
