@@ -7,6 +7,7 @@
   import { loadGraph } from '../../lib/graph';
   import { fmt, ws } from '../../lib/workspace.svelte';
   import DiagramCanvas from './DiagramCanvas.svelte';
+  import Loader, { painted } from '../shared/Loader.svelte';
 
   const d = $derived(ws.curD!); // only shown while the diagram tab is active
 
@@ -14,17 +15,22 @@
   let err = $state('');
   let info = $state('Loading…');
   let find = $state('');
+  let step = $state(''); // what the loader says; '' once drawn
 
   $effect(() => {
     d.seq;
     const objs = ws.graph ? ws.objs : []; // Neo4j draws what the sidebar lists, so reload when that arrives
     let gone = false;
+    const say = (text: string) => { if (!gone) step = text; };
     (async () => {
       err = '';
-      info = 'Loading…';
+      info = '';
+      say('Collecting data…');
       try {
         const t0 = performance.now();
-        const { fks, cols } = ws.graph ? await loadGraph(objs) : await keys();
+        const { fks, cols } = ws.graph ? await loadGraph(objs, say) : await keys(say);
+        say('Generating diagram…');
+        await painted();
         if (gone) return;
         shape = layoutAll(fks, cols);
         const n = Object.keys(cols).length;
@@ -33,14 +39,17 @@
       } catch (e) {
         if (!gone) ((err = errMsg(e)), (info = ''));
       }
+      say('');
     })();
     return () => (gone = true);
   });
 
-  async function keys() {
+  async function keys(say: (text: string) => void) {
     const driver = ws.conn.driver, fkSql = foreignKeysSql(driver, null), colSql = allColumnsSql(driver);
     if (!fkSql || !colSql) throw new Error('Diagrams need foreign keys, which this database doesn’t have.');
+    say('Reading foreign keys…');
     const fks = fksOf((await api.runQuery(fkSql, 0)).grid);
+    say('Collecting columns…');
     return { fks, cols: columnsByTable((await api.runQuery(colSql, 0)).grid, fks) };
   }
 
@@ -62,6 +71,7 @@
   {:else if shape}
     <DiagramCanvas {shape} name="{ws.dbName ?? ws.conn.name}-diagram" onopen={open} fit hint={shape.boxes.length ? '' : `No ${ws.noun}s yet.`} />
   {/if}
+  {#if step}<Loader {step} />{/if}
 </div>
 <footer>
   <span class="title">Database diagram{ws.dbName ? ` · ${ws.dbName}` : ''}</span>
