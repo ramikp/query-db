@@ -4,6 +4,12 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-10
+
+### Fixed
+
+- Release builds failed on an invalid Windows installer setting in `tauri.conf.json`. The license file is now set under `bundle`, so 1.5.0 was never published and 1.5.1 carries its changes.
+
 ## [1.5.0] - 2026-12-10
 
 ### Added
