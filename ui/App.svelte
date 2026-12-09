@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { mod, isMac } from './lib/platform';
+  import { mod } from './lib/platform';
   import { setTitleBar } from './lib/theme.svelte';
   import { fade } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
@@ -13,15 +13,15 @@
   import Workspace from './pages/Workspace.svelte';
   import { ws } from './lib/workspace.svelte';
 
-  // Pages: home (Welcome: every saved connection) ⇄ picker (new connection) → workspace.
-  // Connection details open as a dialog over whichever page is showing.
-  type Screen = 'home' | 'pick' | 'main';
+  // Pages: home (Welcome: every saved connection) → workspace.
+  // New connection is a two-step modal over whichever page is showing: the picker, then the details dialog.
+  type Screen = 'home' | 'main';
   let screen = $state<Screen>('home');
   let conns = $state<Conn[]>([]);
   let loaded = $state(false);
   let error = $state('');
   let dialog = $state<{ conn: Conn | null; kind?: string; prefill?: Prefill } | null>(null);
-  let pickFrom = $state<Screen>('home'); // where the picker's Back goes
+  let picking = $state(false); // step 1 of a new connection
   let active = $state<Conn | null>(null);
   let openIds = $state<string[]>([]); // connections the core holds open, in the order they were opened
 
@@ -114,8 +114,7 @@
   /** New connection: the database picker; choosing one opens the dialog. */
   function newConnection() {
     dialog = null;
-    if (screen !== 'pick') pickFrom = screen; // back returns there, the workspace included
-    screen = 'pick';
+    picking = true;
   }
 
   function go(to: Screen) {
@@ -154,43 +153,21 @@
     }
   }
 
-  // Window size: home is small and remembers the size you leave it at (localStorage); every other page
-  // (connections, new connection, workspace) fills the screen (maximized, not macOS full screen).
-  type Shape = 'small' | 'max';
-  type Saved = { w: number; h: number };
-  const SHAPES: Record<Shape, { min: [number, number]; size: Saved }> = {
-    small: { min: [760, 500], size: { w: 900, h: 580 } },
-    max: { min: [900, 600], size: { w: 1440, h: 860 } },
-  };
-  const winKey = (s: Shape) => `querydb.win4.${s}`; // renamed to drop home sizes saved maximized
-  const want = $derived<Shape>(screen === 'home' ? 'small' : 'max'); // every page but home fills the screen, like the workspace
-  let shape: Shape | null = null; // last size asked for; null: apply the saved home size at launch too
-  let settled = $state<Shape | null>(null); // last size the window finished animating to
-  // While the window animates, the page is hidden (same render as the page switch, so it never shows at the old
-  // size), then fades in at the new size once fit_window returns, which is when macOS's animation has finished.
-  const veiled = $derived(isDesktop && settled !== null && want !== settled);
-  let resizing = Promise.resolve();
+  // The window always opens maximized (tauri.conf.json); this only sets how small it can get.
+  const MIN: [number, number] = [900, 600];
+  let settled = $state(false);
+  const veiled = $derived(isDesktop && !settled);
   $effect(() => {
-    const to = want;
-    if (!isDesktop || to === shape) return;
-    const left = shape;
-    shape = to;
-    const w = getCurrentWindow();
-    resizing = resizing.then(async () => {
-      if (left && left !== 'max') {
-        const [max, size, scale] = await Promise.all([w.isMaximized(), w.innerSize(), w.scaleFactor()]);
-        const l = size.toLogical(scale);
-        if (!max) localStorage.setItem(winKey(left), JSON.stringify({ w: Math.round(l.width), h: Math.round(l.height) }));
-      }
-      const { min, size: dflt } = SHAPES[to];
-      let s = dflt;
-      if (to !== 'max') try { s = { ...dflt, ...JSON.parse(localStorage.getItem(winKey(to)) ?? '{}') }; } catch {}
-      const floor = () => w.setMinSize(new LogicalSize(...min));
-      const fit = () => api.fitWindow(Math.max(s.w, min[0]), Math.max(s.h, min[1]), to === 'max'); // home never fills; animated on macOS (window.rs)
-      // shrinking: lower the floor first (or the size is clamped to it); growing: raise it after (or the window jumps)
-      // (off macOS there is no animation to jump: set the floor first, or it lands on the maximized window afterwards)
-      if (to === 'small' || !isMac) { await floor(); await fit(); } else { await fit(); await floor(); }
-    }).catch(() => {}).finally(() => (settled = to));
+    if (!isDesktop || settled) return;
+    getCurrentWindow().setMinSize(new LogicalSize(...MIN)).catch(() => {}).finally(() => (settled = true));
+  });
+
+  // Native title bar text: "QueryDB - name (path or host / database)" while a connection is open.
+  $effect(() => {
+    if (!isDesktop) return;
+    const c = screen === 'main' ? active : null;
+    const where = c && (c.driver === 'sqlite' ? c.database : `${c.host || 'localhost'}${c.database ? ` / ${c.database}` : ''}`);
+    getCurrentWindow().setTitle(c ? `QueryDB - ${c.name} (${where})` : 'QueryDB').catch(() => {});
   });
 
   $effect(() => setTitleBar(screen === 'main' ? '--sunken' : '--surface'));
@@ -200,7 +177,7 @@
   let booting = $state(isDesktop);
   let shown = false;
   $effect(() => {
-    if (!isDesktop || shown || settled === null) return;
+    if (!isDesktop || shown || !settled) return;
     shown = true;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       getCurrentWindow().show().catch(() => {});
@@ -251,8 +228,6 @@
         </div>
       {:else if screen === 'main' && active}
         <Workspace conn={active} all={conns} {openIds} onopen={open} onclose={closeConn} onnew={newConnection} onhome={leaveWorkspace} />
-      {:else if screen === 'pick'}
-        <DatabasePicker onpick={(k) => edit(null, k)} onclose={() => go(pickFrom)} />
       {:else}
         <Welcome
           conns={recent}
@@ -269,9 +244,12 @@
     </div>
   {/key}
   <!-- No title bar (titleBarStyle Overlay): this strip drags the window. The other pages have their own drag regions. -->
-  {#if screen === 'pick'}<div class="drag" data-tauri-drag-region></div>{/if}
   <!-- Also shows over the workspace while switching connection; the workspace's own work uses the line under its tabs. -->
   <div class="progress" class:on={pending > 0} role="progressbar" aria-label="Loading" aria-hidden={pending === 0}></div>
+
+  {#if picking}
+    <DatabasePicker onpick={(k) => { picking = false; edit(null, k); }} onclose={() => (picking = false)} />
+  {/if}
 
   {#if dialog}
     {#key dialog}
@@ -279,6 +257,7 @@
         conn={dialog.conn}
         kind={dialog.kind}
         prefill={dialog.prefill}
+        onchange={() => newConnection()}
         onclose={() => (dialog = null)}
         onsaved={async (c, connect) => {
           await reload();
@@ -310,5 +289,4 @@
   @keyframes boot-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
   @media (prefers-reduced-motion: reduce) { .boot > * { animation: none; } .boot .bar::after { animation: none; width: 100%; opacity: 0.5; } }
   /* Pages keep their controls below 38px, clear of the traffic lights; Welcome's corner toggle sits above it (z-index). */
-  .drag { position: fixed; top: 0; left: 0; right: 0; height: 38px; }
 </style>

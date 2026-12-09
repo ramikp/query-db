@@ -17,7 +17,14 @@ Get the latest build from the [Releases page](https://github.com/ramikp/query-db
 | Windows | `-setup.exe` |
 | Linux | `.AppImage` |
 
-The builds aren't code-signed yet, so macOS and Windows warn on first launch. The [install guide](docs/install.md) shows how to open the app.
+Or install from a package manager (Windows and macOS):
+
+```sh
+winget install Ramik.QueryDB            # Windows
+brew install --cask ramikp/tap/querydb  # macOS
+```
+
+The builds aren't code-signed yet, so macOS and Windows warn on first launch. The [install guide](https://ramikp.github.io/query-db/install.html) shows how to open the app.
 
 ## Features
 
@@ -41,7 +48,7 @@ bun run check     # type-check the frontend
 bun run test      # frontend tests
 ```
 
-More in the [developer docs](docs/developer/README.md).
+More in the [developer docs](https://ramikp.github.io/query-db/developer/README.html).
 
 ## Roadmap
 
@@ -53,7 +60,7 @@ More in the [developer docs](docs/developer/README.md).
 
 ## Code signing policy
 
-[Code signing policy](docs/code-signing.md) (draft: releases are not signed yet)
+[Code signing policy](https://ramikp.github.io/query-db/code-signing.html) (draft: releases are not signed yet)
 
 ## License
 

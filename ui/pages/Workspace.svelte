@@ -169,16 +169,13 @@
 {/if}
 
 <style>
-  /* Toolbar 52px: 8px top inset, then a 44px row centred on y=30, the traffic lights' centre
-     (trafficLightPosition in tauri.conf.json; tuned by eye). 96px on the left clears the lights with room to spare. */
   .ws { --gap: 8px; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--sunken); }
   /* z-index: its tooltips and menus draw over the panels below (WebKit can lift the clipped, scrolling sidebar above them otherwise). */
-  :global(html[data-os='other']) .top { padding-left: 10px; } /* native title bar: no traffic lights to clear */
-  .top { position: relative; z-index: 10; flex: none; display: flex; align-items: center; gap: 8px; height: 52px; padding: var(--gap) 10px 0 96px; }
+  .top { position: relative; z-index: 10; flex: none; display: flex; align-items: center; gap: 8px; height: calc(var(--gap) + 30px); padding: var(--gap) 10px 0; }
 
   /* Icon groups: white pills on the window surface. */
   /* Every pill in the toolbar (icon groups and the path bar) is exactly --bar tall. */
-  .top { --bar: 34px; --edge: color-mix(in srgb, var(--text-3) 28%, var(--border)); } /* one border strength for all pills, so they read the same height */
+  .top { --bar: 30px; --edge: color-mix(in srgb, var(--text-3) 28%, var(--border)); } /* one border strength for all pills, so they read the same height */
   .group { flex: none; display: flex; align-items: center; gap: 1px; height: var(--bar); padding: 2px; border: 1px solid var(--edge); border-radius: 999px; background: var(--surface); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03); }
   /* Pills: sidebar, connection | lock, database, new query | new table, diagram, refresh, history | theme. */
   .ghost { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text-2); cursor: pointer; }

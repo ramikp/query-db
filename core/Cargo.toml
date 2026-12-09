@@ -1,6 +1,6 @@
 [package]
 name = "querydb"
-version = "1.4.1"
+version = "1.5.0"
 description = "QueryDB: a fast native database client"
 authors = ["you"]
 edition = "2024"
@@ -35,14 +35,9 @@ neo4rs = "0.8"
 chrono = { version = "0.4", default-features = false }
 tokio = { version = "1", features = ["time"] }
 
-# macOS only, already in the tree through tauri: the native animated window resize (fit_window)
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow", "NSScreen", "NSView", "NSControl", "NSButton"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
-
-# Windows only, already in the tree: maximize the way the title bar button does (fit_window)
+# Windows only, already in the tree: title bar colours (window.rs)
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

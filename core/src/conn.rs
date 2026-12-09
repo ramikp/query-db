@@ -17,6 +17,8 @@ pub struct Conn {
     #[serde(default, alias = "env", deserialize_with = "one_or_many")]
     pub tags: Vec<String>,
     #[serde(default)]
+    pub folder: String, // optional group on the start screen
+    #[serde(default)]
     pub host: String,
     #[serde(default)]
     pub port: String,
