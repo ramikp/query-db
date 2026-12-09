@@ -20,7 +20,7 @@ jobs:
           - os: macos-15-intel
             args: --target x86_64-apple-darwin --bundles dmg
             rust_targets: x86_64-apple-darwin
-          # Linux x64: AppImage only (ponytail: add deb/rpm/arm64 when someone asks)
+          # Linux x64: AppImage (ponytail: add rpm/arm64 when someone asks)
           - os: ubuntu-22.04
             args: --bundles appimage
     runs-on: ${{ matrix.os }}
@@ -147,3 +147,65 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ github.ref_name }}" core/target/${{ matrix.target }}/release/bundle/nsis/*.exe --clobber
+
+  # Package managers. Each step is skipped until its secret exists (see docs/install.html).
+  # WINGET_TOKEN: PAT with public_repo, and a fork of microsoft/winget-pkgs under the same account.
+  # TAP_TOKEN: PAT with write access to ramikp/homebrew-tap.
+  packages:
+    needs: [release, windows]
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    env:
+      HAS_WINGET: ${{ secrets.WINGET_TOKEN != '' }}
+      HAS_TAP: ${{ secrets.TAP_TOKEN != '' }}
+    steps:
+      # The first winget version must be submitted by hand; this only updates an existing package.
+      - if: env.HAS_WINGET == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: Ramik.QueryDB
+          installers-regex: '-setup\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+      - name: Update the Homebrew cask
+        if: env.HAS_TAP == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.TAP_TOKEN }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          base="https://github.com/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}"
+          arm=$(curl -fsSL "$base/QueryDB_${v}_aarch64.dmg" | sha256sum | cut -d' ' -f1)
+          intel=$(curl -fsSL "$base/QueryDB_${v}_x64.dmg" | sha256sum | cut -d' ' -f1)
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/ramikp/homebrew-tap.git" tap
+          mkdir -p tap/Casks
+          cat > tap/Casks/querydb.rb <<CASK
+          cask "querydb" do
+            arch arm: "aarch64", intel: "x64"
+
+            version "$v"
+            sha256 arm:   "$arm",
+                   intel: "$intel"
+
+            url "https://github.com/${{ github.repository }}/releases/download/v#{version}/QueryDB_#{version}_#{arch}.dmg"
+            name "QueryDB"
+            desc "Database client"
+            homepage "https://github.com/${{ github.repository }}"
+
+            depends_on macos: ">= :monterey"
+
+            app "QueryDB.app"
+
+            # builds aren't notarized yet
+            postflight do
+              system_command "/usr/bin/xattr", args: ["-cr", "#{appdir}/QueryDB.app"]
+            end
+
+            zap trash: ["~/Library/Application Support/com.ramik.querydb", "~/Library/Caches/com.ramik.querydb"]
+          end
+          CASK
+          cd tap
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git add Casks/querydb.rb
+          git commit -m "querydb ${v}"
+          git push

@@ -4,7 +4,7 @@
   // shows × to disconnect. The selected row takes the database's brand colour, like the path bar's tint.
   import { keys, mod } from '../../lib/platform';
   import { errMsg, type Conn } from '../../lib/api';
-  import { hostPort, kindColor, kindOf, tagColor } from '../../lib/kinds';
+  import { hostOf, kindColor, kindOf, tagColor } from '../../lib/kinds';
   import { ws } from '../../lib/workspace.svelte';
   import Badge from '../shared/Badge.svelte';
   import Palette from '../shared/Palette.svelte';
@@ -78,7 +78,7 @@
         <span class="logo"><Badge kind={c.kind} />{#if isOpen}<i class="live" title="Connected"></i>{/if}</span>
         <span class="text">
           <b class="ellipsis">{c.name}</b>
-          <small class="ellipsis">{c.driver === 'sqlite' ? c.database : hostPort(c)}</small>
+          <small class="ellipsis">{c.driver === 'sqlite' ? c.database : hostOf(c)}</small>
         </span>
         {#each c.tags as t (t)}<span class="tag" style:--t={tagColor(t)}>{t}</span>{/each}
         {#if busy === c.id}<span class="state">Connecting…</span>{:else if current}<span class="state">Current</span>{/if}
