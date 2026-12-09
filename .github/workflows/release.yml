@@ -20,11 +20,9 @@ jobs:
           - os: macos-15-intel
             args: --target x86_64-apple-darwin --bundles dmg
             rust_targets: x86_64-apple-darwin
-          # Linux x64 / arm64: AppImage, DEB, RPM
+          # Linux x64: AppImage only (ponytail: add deb/rpm/arm64 when someone asks)
           - os: ubuntu-22.04
-            args: --bundles appimage,deb,rpm
-          - os: ubuntu-22.04-arm
-            args: --bundles appimage,deb,rpm
+            args: --bundles appimage
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,8 +45,29 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      # ponytail: unsigned build; add APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
-      # APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID to env (from secrets) once there's a Developer ID cert.
+      # macOS signing + notarization. Needs repo secrets APPLE_CERTIFICATE (base64 .p12 of a "Developer ID
+      # Application" cert), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD
+      # (app-specific password), APPLE_TEAM_ID. Without them the DMG is ad-hoc signed (needs Open Anyway).
+      - name: Enable macOS signing
+        if: runner.os == 'macOS' && env.APPLE_CERTIFICATE != ''
+        shell: bash
+        run: |
+          {
+            echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
+            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+            echo "APPLE_ID=$APPLE_ID"
+            echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+            echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+          } >> "$GITHUB_ENV"
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -61,9 +80,8 @@ jobs:
           releaseBody: |
             See the commits since the previous tag for changes.
 
-            **macOS first launch:** the app isn't signed yet, so macOS says it "could not verify" QueryDB.
-            1. Open QueryDB from Applications, then click **Done** (not Move to Trash).
-            2. Go to **System Settings → Privacy & Security** and click **Open Anyway**.
+            **macOS, if it says "damaged" or "could not verify":** run `xattr -cr /Applications/QueryDB.app`, then open it
+            (or click **Done**, then **System Settings → Privacy & Security → Open Anyway**).
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
 
@@ -77,8 +95,6 @@ jobs:
         include:
           - arch: x64
             target: x86_64-pc-windows-msvc
-          - arch: arm64
-            target: aarch64-pc-windows-msvc
     runs-on: windows-latest
     permissions:
       contents: write
