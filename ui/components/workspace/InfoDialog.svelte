@@ -37,7 +37,7 @@
   <div class="stats">
     <div><small>Size</small><b>{info?.size ? bytes(+info.size) : '—'}</b></div>
     <div><small>Uptime</small><b>{info?.uptime ? uptime(+info.uptime) : '—'}</b></div>
-    <div><small>{ws.mongo ? 'Collections' : 'Tables'}</small><b>{tables.toLocaleString()}</b></div>
+    <div><small>{ws.mongo ? 'Collections' : ws.graph ? 'Labels & types' : 'Tables'}</small><b>{tables.toLocaleString()}</b></div>
   </div>
 
   <dl class="facts">

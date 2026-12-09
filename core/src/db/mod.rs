@@ -4,7 +4,9 @@ use futures_util::TryStreamExt;
 use serde::Serialize;
 use sqlx::{Column, Either, Executor, Row};
 
+pub(crate) mod files;
 pub mod mongo;
+mod neo4j;
 mod mysql;
 mod postgres;
 mod schema;
@@ -19,6 +21,8 @@ pub enum Db {
     Lite(sqlx::SqlitePool),
     /// Client plus the database being browsed. See mongo.rs.
     Mongo(mongodb::Client, String),
+    /// Driver, database, read-only. See neo4j.rs.
+    Neo(neo4rs::Graph, String, bool),
 }
 
 #[derive(Serialize, Default)]
@@ -110,6 +114,10 @@ impl Db {
                 let (client, db) = mongo::connect(c, pw).await?;
                 Db::Mongo(client, db)
             }
+            "neo4j" => {
+                let (graph, db) = neo4j::connect(c, pw).await?;
+                Db::Neo(graph, db, opts.read_only)
+            }
             d => return Err(format!("Unsupported driver: {d}")),
         })
     }
@@ -120,6 +128,7 @@ impl Db {
             Db::My(p) => p.close().await,
             Db::Lite(p) => p.close().await,
             Db::Mongo(c, _) => c.clone().shutdown().await,
+            Db::Neo(..) => {} // closes when dropped
         }
     }
 
@@ -133,6 +142,7 @@ impl Db {
             Db::Pg(p) => run!(p, sql, limit),
             Db::My(p) => run!(p, sql, limit),
             Db::Lite(p) => run!(p, sql, limit),
+            Db::Neo(g, db, read_only) => neo4j::command(g, db, *read_only, sql, limit).await?,
             Db::Mongo(c, db) => {
                 // ponytail: Mongo returns the whole first batch; trim it here
                 let mut g = mongo::command(c, db, sql).await?;
@@ -186,8 +196,10 @@ impl Db {
     /// A page of rows (or documents). The total count comes with the first page only (offset 0):
     /// later pages keep it, so scrolling doesn't re-count the table each time.
     pub async fn page(&self, table: &str, limit: u32, offset: u32) -> Result<(Grid, Option<String>), String> {
-        if let Db::Mongo(c, db) = self {
-            return mongo::page(c, db, table, limit, offset).await;
+        match self {
+            Db::Mongo(c, db) => return mongo::page(c, db, table, limit, offset).await,
+            Db::Neo(g, db, _) => return neo4j::page(g, db, table, limit, offset).await,
+            _ => {}
         }
         let t = self.ident(table);
         let grid = self.query(&format!("SELECT * FROM {t} LIMIT {limit} OFFSET {offset}")).await?;
@@ -195,10 +207,10 @@ impl Db {
         Ok((grid, total))
     }
 
-    /// Checks the connection works. MongoDB already pinged in connect.
+    /// Checks the connection works. MongoDB and Neo4j already pinged in connect.
     pub async fn ping(&self) -> Result<(), String> {
         match self {
-            Db::Mongo(..) => Ok(()),
+            Db::Mongo(..) | Db::Neo(..) => Ok(()), // pinged in connect
             _ => self.query("SELECT 1").await.map(|_| ()),
         }
     }

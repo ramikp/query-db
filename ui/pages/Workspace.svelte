@@ -2,15 +2,15 @@
   // The workspace: a full-width toolbar (traffic lights, connection / database / new query, the path bar, lock / refresh /
   // history / theme) over two panels:
   // the sidebar (find + objects), the sheet (tabs, then the active pane) and, when open, the history panel.
-  // The path bar says where you are: type › TLS › name › database (tags at the right end), tinted with the connection's first tag colour
+  // The path bar says where you are: type › TLS › name › database › open tab (tags at the right end), tinted with the connection's first tag colour
   // (PROD reads red at a glance); it opens the connection details. Connection, database and new query are icons on
   // the left; the schema is picked in the sidebar footer. The window has no title bar
   // (core/tauri.conf.json: titleBarStyle Overlay), so the toolbar's empty space and the gaps drag the window.
   // Its state and actions live in lib/workspace.svelte.ts (`ws`); the components in components/workspace/ read it directly.
   import { isMac, keys, mod } from '../lib/platform';
   import type { Conn } from '../lib/api';
-  import { tagColor } from '../lib/kinds';
-  import { RO, ws } from '../lib/workspace.svelte';
+  import { fileName, tagColor } from '../lib/kinds';
+  import { RO, tabLabel, ws } from '../lib/workspace.svelte';
   import Badge from '../components/shared/Badge.svelte';
   import ThemeToggle from '../components/shared/ThemeToggle.svelte';
   import Icon from '../components/icons/Icon.svelte';
@@ -21,7 +21,8 @@
   import HistoryPanel from '../components/workspace/HistoryPanel.svelte';
   import InfoDialog from '../components/workspace/InfoDialog.svelte';
   import LockSwitch from '../components/workspace/LockSwitch.svelte';
-  import NewTableDialog from '../components/workspace/NewTableDialog.svelte';
+  import DbDiagram from '../components/workspace/DbDiagram.svelte';
+  import NewTablePane from '../components/workspace/NewTablePane.svelte';
   import QueryEditor from '../components/workspace/QueryEditor.svelte';
   import Sidebar from '../components/workspace/Sidebar.svelte';
   import TablePane from '../components/workspace/TablePane.svelte';
@@ -42,20 +43,22 @@
 
   const tint = $derived(conn.tags.length ? tagColor(conn.tags[0]) : 'var(--text-3)');
   const sqlite = $derived(conn.driver === 'sqlite');
-  // Path bar parts: type (with version) › TLS › name › database. Unknown ones are left out; the tags sit at the right end.
+  // Path bar parts: type (with version) › TLS › name › database › the open tab. Unknown ones are left out; the tags sit at the right end.
+  const here = $derived(ws.active ? tabLabel(ws.active, ws.noun) : null);
   const tls = $derived(
     sqlite ? 'Local file'
       : ws.info?.tls && ws.info.tls !== 'off' ? ws.info.tls
-      : conn.driver === 'mongodb' && conn.srv ? 'TLS'
+      : conn.srv ? 'TLS'
       : null,
   );
-  const db = $derived(sqlite ? (conn.database.split('/').pop() ?? conn.database) : ws.dbName);
+  const db = $derived(sqlite ? fileName(conn.database) : ws.dbName);
   const parts = $derived(
     [
       `${conn.kind || conn.driver}${ws.info?.version ? ` ${ws.info.version.split(' ')[0]}` : ''}`,
       tls,
       conn.name,
       db,
+      here,
     ].filter((p): p is string => !!p),
   );
   const address = $derived([...parts, ...conn.tags].join(', '));
@@ -77,7 +80,8 @@
     y: () => (ws.histOpen = !ws.histOpen),
     '⇧h': () => onhome(),
     '⇧l': () => ws.toggleLock(),
-    '⇧n': () => !ws.readOnly && (ws.creating = true),
+    '⇧n': () => !ws.readOnly && ws.newTable(),
+    e: () => !ws.mongo && ws.openDiagram(), // E for entity-relationship
   };
   function onkeydown(e: KeyboardEvent) {
     if (!mod(e) || e.altKey || (isMac && e.ctrlKey) || document.querySelector('dialog[open]')) return;
@@ -101,7 +105,7 @@
       <button class="ghost" onclick={ws.newQuery} aria-label="New query" data-tip={keys('New query  ⌘T')}><Icon name="queryAdd" size={16} /></button>
     </div>
 
-    <!-- Where you are: type › TLS › name › database, then the tags at the right. Click for the connection details. -->
+    <!-- Where you are: type › TLS › name › database › open tab, then the tags at the right. Click for the connection details. -->
     <button class="path" style:--t={tint} onclick={() => (ws.showInfo = true)} aria-label="{address}. Connection details" data-tip={keys('Connection details  ⌘I')}>
       <span class="progress" class:on={ws.pending > 0} role="progressbar" aria-label="Loading" aria-hidden={ws.pending === 0}></span>
       <Badge kind={conn.kind} />
@@ -110,7 +114,7 @@
       {:else}
         {#each parts as p, i (i)}
           {#if i}<i aria-hidden="true">›</i>{/if}
-          <span class:strong={!!db && i === parts.length - 1}>{p}</span>
+          <span class:strong={!!(db || here) && i === parts.length - 1}>{p}</span>
         {/each}
       {/if}
       {#each conn.tags as t, i (t)}<b class="tag" class:first={i === 0} style:--t={tagColor(t)}>{t}</b>{/each}
@@ -118,7 +122,8 @@
     </button>
 
     <div class="group">
-      <button class="ghost" disabled={ws.readOnly} onclick={() => (ws.creating = true)} aria-label="New {ws.noun}" data-tip={ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
+      <button class="ghost" disabled={ws.readOnly || ws.graph} onclick={ws.newTable} aria-label="New {ws.noun}" data-tip={ws.graph ? 'Create nodes with Cypher in a query' : ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
+      <button class="ghost" class:on={!!ws.curD} disabled={ws.mongo} onclick={ws.openDiagram} aria-label="Database diagram" data-tip={ws.mongo ? 'No diagram: MongoDB has no foreign keys' : keys('Database diagram  ⌘E')} data-tip-pos="end"><Icon name="diagram" size={16} /></button>
       <button class="ghost" onclick={ws.refresh} aria-label="Refresh" aria-busy={ws.pending > 0} data-tip={keys('Refresh tables and data  ⌘R')} data-tip-pos="end"><Icon name="refresh" size={16} class={ws.pending > 0 ? 'spin' : ''} /></button>
       <button class="ghost" class:on={ws.histOpen} aria-expanded={ws.histOpen} aria-controls="hist-panel" aria-label="Query history" data-tip={keys('Query history  ⌘Y')} data-tip-pos="end"
         onclick={() => (ws.histOpen = !ws.histOpen)}><Icon name="history" size={16} /></button>
@@ -138,6 +143,10 @@
           {#key ws.curT.id}<TablePane />{/key}
         {:else if ws.cur}
           {#key ws.cur.id}<QueryEditor />{/key}
+        {:else if ws.curC}
+          {#key ws.curC.id}<NewTablePane />{/key}
+        {:else if ws.curD}
+          {#key ws.curD.id}<DbDiagram />{/key}
         {:else}
           <EmptyState />
         {/if}
@@ -153,9 +162,6 @@
 {/if}
 {#if ws.pickingDb}<DatabaseDialog onclose={() => (ws.pickingDb = false)} />{/if}
 
-{#if ws.creating}
-  <NewTableDialog driver={conn.driver} onclose={() => (ws.creating = false)} oncreated={ws.created} />
-{/if}
 
 {#if ws.dropping}
   {@const d = ws.dropping}
@@ -174,7 +180,7 @@
   /* Every pill in the toolbar (icon groups and the path bar) is exactly --bar tall. */
   .top { --bar: 34px; --edge: color-mix(in srgb, var(--text-3) 28%, var(--border)); } /* one border strength for all pills, so they read the same height */
   .group { flex: none; display: flex; align-items: center; gap: 1px; height: var(--bar); padding: 2px; border: 1px solid var(--edge); border-radius: 999px; background: var(--surface); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03); }
-  /* Pills: sidebar, connection | lock, database, new query | new table, refresh, history | theme. */
+  /* Pills: sidebar, connection | lock, database, new query | new table, diagram, refresh, history | theme. */
   .ghost { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text-2); cursor: pointer; }
   .ghost:hover, .ghost.on { background: var(--hover); color: var(--text); }
 

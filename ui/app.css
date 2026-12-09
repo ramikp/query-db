@@ -18,6 +18,8 @@
   --accent-text: #173f94;
   --row-sel: #e8f0fd;
   --row-hover: #f5f8fd;
+  --row-alt: #f9fafb;     /* every other grid row */
+  --changed: #c27803;     /* unsaved edits */
   --focus: rgba(31, 98, 224, 0.22);
   --danger: #c0261c;
   --ok: #0b7041;
@@ -49,6 +51,8 @@
   --accent-text: #b4cdff;
   --row-sel: rgba(108, 159, 255, 0.26);
   --row-hover: rgba(255, 255, 255, 0.07);
+  --row-alt: rgba(255, 255, 255, 0.03);
+  --changed: #e3b341;
   --focus: rgba(108, 159, 255, 0.45);
   --danger: #ff7b72;
   --ok: #4ed38a;

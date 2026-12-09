@@ -2,6 +2,7 @@
   // Insert one row: a field per column. Empty fields are left out, so the column gets its default (or NULL).
   import { api, errMsg } from '../../lib/api';
   import { insertRowSql } from '../../lib/sql';
+  import { ws } from '../../lib/workspace.svelte';
   import Modal from '../shared/Modal.svelte';
 
   let { driver, table, onclose, ondone }: { driver: string; table: string; onclose: () => void; ondone: () => void } = $props();
@@ -24,7 +25,7 @@
   const hint = (c: Col) => (c.dflt ? `default: ${c.dflt}` : c.nullable ? 'NULL' : 'required');
 
   async function run() {
-    await api.runQuery(sql, 0);
+    await ws.change(mongo ? 'Inserted document' : 'Inserted row', sql);
     ondone();
   }
 </script>

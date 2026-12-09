@@ -1,5 +1,19 @@
 import { expect, test } from 'bun:test';
-import { ago, bytes, dayLabel, parseUrl, tagColor, uptime } from './kinds';
+import { ago, bytes, dayLabel, fileName, fileTitle, parseUrl, repairedName, tagColor, uptime } from './kinds';
+
+test('file names from either kind of path', () => {
+  expect(fileName('C:\\Users\\me\\chinook.db')).toBe('chinook.db');
+  expect(fileName('/home/me/app.sqlite')).toBe('app.sqlite');
+  expect(fileTitle('C:\\Users\\me\\chinook.db')).toBe('chinook');
+});
+
+test('repairedName fixes only names that are the whole path', () => {
+  const db = 'C:\\Users\\me\\Downloads\\chinook.db';
+  expect(repairedName({ driver: 'sqlite', name: 'C:\\Users\\me\\Downloads\\chinook', database: db })).toBe('chinook');
+  expect(repairedName({ driver: 'sqlite', name: 'chinook', database: db })).toBeNull(); // already fine
+  expect(repairedName({ driver: 'sqlite', name: 'Music store', database: db })).toBeNull(); // chosen by you
+  expect(repairedName({ driver: 'postgres', name: 'a/b', database: 'a/b.c' })).toBeNull();
+});
 
 test('postgres URL with encoded password', () => {
   expect(parseUrl('postgres://app:p%40ss@db.example.com:6543/shop?sslmode=require')).toEqual({
@@ -17,9 +31,17 @@ test('mysql without database names the connection after the host', () => {
   expect(parseUrl('mysql://root@localhost')).toMatchObject({ kind: 'MySQL', name: 'localhost', port: '', database: '' });
 });
 
+test('neo4j urls', () => {
+  expect(parseUrl('neo4j+s://neo4j:pw@abc.databases.neo4j.io')).toMatchObject({ kind: 'Neo4j', host: 'abc.databases.neo4j.io', srv: true });
+  expect(parseUrl('bolt://localhost:7687')).toMatchObject({ kind: 'Neo4j', port: '7687', srv: false });
+});
+
 test('sqlite forms', () => {
+  expect(parseUrl('~/data/sales.CSV')).toMatchObject({ kind: 'CSV / Parquet files', name: 'sales' });
+  expect(parseUrl('/tmp/events.parquet')).toMatchObject({ kind: 'CSV / Parquet files', database: '/tmp/events.parquet' });
   expect(parseUrl('sqlite:///Users/me/notes.sqlite')).toMatchObject({ kind: 'SQLite', name: 'notes', database: '/Users/me/notes.sqlite' });
   expect(parseUrl('~/data/app.db')).toMatchObject({ kind: 'SQLite', name: 'app', database: '~/data/app.db' });
+  expect(parseUrl('C:\\Users\\me\\shop.sqlite')).toMatchObject({ kind: 'SQLite', name: 'shop' });
 });
 
 test('mongodb and mongodb+srv (Atlas)', () => {

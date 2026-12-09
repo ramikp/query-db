@@ -1,4 +1,4 @@
-// Editing one grid cell, shared by the inline editor and the long-value dialog.
+// Picking out one grid row by its primary key, shared by the inline editor, row deletion and the long-value dialog.
 import { api } from './api';
 
 type Row = (string | null)[];
@@ -16,9 +16,4 @@ export async function rowKey(table: string, columns: string[], row: Row, column:
     if (v == null) throw new Error(`The result needs the primary key (${pk.join(', ')}) to edit.`);
     return [k, v];
   });
-}
-
-export async function runUpdate(sql: string) {
-  const p = await api.runQuery(sql, 0);
-  if (!p.grid.affected) throw new Error('No row was changed. It may have been edited or deleted since it was loaded.');
 }

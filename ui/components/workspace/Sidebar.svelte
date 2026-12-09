@@ -21,7 +21,7 @@
     return f ? ws.objs.filter((o) => o.name.toLowerCase().includes(f)) : ws.objs;
   });
   const groups = $derived(
-    ([['table', 'Tables'], ['collection', 'Collections'], ['view', 'Views'], ['function', 'Functions']] as const).map(([kind, title]) => ({
+    ([['table', 'Tables'], ['collection', 'Collections'], ['label', 'Labels'], ['relationship', 'Relationships'], ['view', 'Views'], ['function', 'Functions']] as const).map(([kind, title]) => ({
       kind,
       title,
       items: shown.filter((o) => o.kind === kind),
@@ -71,7 +71,7 @@
             {#if g.kind === 'function'}
               <div class="obj fn" title={o.name}><span class="ico k-function mono" aria-hidden="true">fx</span><span class="ellipsis">{a}<mark>{m}</mark>{z}</span></div>
             {:else}
-              <button class="obj" class:on={ws.curT?.name === o.name} class:open={ws.openNames.has(o.name)} title={o.name}
+              <button class="obj" class:on={ws.curT?.name === o.name} class:open={ws.openNames.has(o.name)} class:dirty={ws.dirtyNames.has(o.name)} title={ws.dirtyNames.has(o.name) ? `${o.name} (unsaved changes)` : o.name}
                 onclick={() => ws.pick(o)} ondblclick={() => ws.pick(o, true)}
                 oncontextmenu={(ev) => { ev.preventDefault(); ctx = { x: ev.clientX, y: ev.clientY, obj: o }; }}>
                 <span class="ico k-{g.kind}" aria-hidden="true"><Icon name={g.kind === 'view' ? 'eye' : 'table'} size={12} stroke={2.2} /></span>
@@ -98,7 +98,7 @@
   <div class="menu ctx" role="menu" aria-label={o.name} style:left="{ctx.x}px" style:top="{ctx.y}px">
     <div class="menu-title ellipsis">{o.name}</div>
     <button role="menuitem" onclick={() => { ws.pick(o, true); ctx = null; }}>Open in tab</button>
-    <button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}>Drop {o.kind}…</button>
+    {#if !ws.graph}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}>Drop {o.kind}…</button>{/if}
   </div>
 {/if}
 
@@ -138,11 +138,13 @@
   .obj.open .name { font-weight: 500; }
   .obj.on { background: var(--accent-soft); color: var(--accent-text); }
   .obj.on .name { font-weight: 600; }
+  .obj.dirty .name { color: var(--changed); font-style: italic; } /* unsaved row changes in a tab */
   .obj.fn { cursor: default; }
   .obj.fn:hover { background: none; color: var(--text-2); }
   .ico { --c: var(--accent); flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); font-size: 9.5px; font-weight: 700; }
   .k-view { --c: var(--kw); }
-  .k-collection { --c: var(--ok); }
+  .k-collection, .k-label { --c: var(--ok); }
+  .k-relationship { --c: var(--kw); }
   .k-function { --c: var(--fn); }
   mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 2px; }
 

@@ -1,15 +1,20 @@
 <script lang="ts">
-  // Change one long or multi-line cell (short ones are edited in the grid, see Grid.svelte).
+  // Change one long or multi-line cell (short ones are edited in the grid, see Grid.svelte). The change is kept with
+  // the grid's other unsaved changes (onset) until ⌘S saves them.
   import { errMsg } from '../../lib/api';
-  import { rowKey, runUpdate } from '../../lib/cell';
+  import { rowKey } from '../../lib/cell';
   import { updateCellSql } from '../../lib/sql';
   import { RO, ws } from '../../lib/workspace.svelte';
   import Modal from '../shared/Modal.svelte';
 
-  let { table, columns, row, col, onclose }: { table: string; columns: string[]; row: (string | null)[]; col: number; onclose: () => void } = $props();
+  let { table, columns, row, col, current, onclose, onset }: {
+    table: string; columns: string[]; row: (string | null)[]; col: number; onclose: () => void;
+    current?: string | null; // its unsaved value, if it has one (row has what was loaded: its key picks the row out)
+    onset: (value: string | null, keys: [string, string][]) => void;
+  } = $props();
 
   // svelte-ignore state_referenced_locally
-  const old = row[col];
+  const old = current !== undefined ? current : row[col];
   // svelte-ignore state_referenced_locally
   const column = columns[col];
   let value = $state(old ?? '');
@@ -29,13 +34,11 @@
   const sql = $derived(ready && next !== old ? updateCellSql(ws.conn.driver, table, column, next, keys) : '');
 
   async function run() {
-    const v = next;
-    await runUpdate(sql);
-    row[col] = v; // ponytail: shows what you typed, not the server's formatting of it; Refresh re-reads
+    onset(next, keys);
   }
 </script>
 
-<Modal {sql} submit="Update row" width={480} disabled={!sql} {loading} {run} {onclose}>
+<Modal {sql} submit="Keep change" width={480} disabled={!sql} {loading} {run} {onclose}>
   {#snippet title()}Edit <span class="mono">{table}.{column}</span>{/snippet}
   <!-- svelte-ignore a11y_autofocus -->
   <textarea class="mono" aria-label={column} bind:value rows="4" spellcheck="false" autofocus readonly={ws.readOnly} oninput={() => (isNull = false)} placeholder={isNull ? 'NULL' : ''}></textarea>

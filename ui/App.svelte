@@ -6,7 +6,7 @@
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
   import { api, errMsg, isDesktop, DESKTOP_ONLY, type Conn } from './lib/api';
-  import type { Prefill } from './lib/kinds';
+  import { fileTitle, fileKind, fileName, repairedName, type Prefill } from './lib/kinds';
   import Welcome from './pages/Welcome.svelte';
   import DatabasePicker from './pages/DatabasePicker.svelte';
   import ConnectionDialog from './components/connections/ConnectionDialog.svelte';
@@ -45,6 +45,19 @@
     loaded = true;
   }
 
+  /** Renames a SQLite connection that an older "Open file" named after its whole Windows path. Best effort: opening goes on if it fails. */
+  async function repairName(id: string) {
+    const c = conns.find((x) => x.id === id);
+    const name = c && repairedName(c);
+    if (!c || !name) return;
+    try {
+      await track(api.saveConnection({ ...c, name }, null)); // null keeps the stored password
+      await reload();
+    } catch {
+      // keep the old name
+    }
+  }
+
   /** Throws on failure so the caller can show the error where the user is looking. */
   let opening = false; // one connection at a time, whichever page the click came from
   async function open(id: string) {
@@ -54,6 +67,7 @@
     const from = screen;
     const wasOpen = openIds.includes(id);
     try {
+      await repairName(id);
       const c = await track(api.openConnection(id));
       // You went elsewhere while it was connecting: stay there, and drop the connection if this click opened it.
       if (screen !== from) {
@@ -110,16 +124,17 @@
     reload();
   }
 
-  /** ⌘O / "Open file": pick a SQLite file, reuse its saved connection or create one, and open it. */
-  async function openFile() {
+  /** ⌘O / "Open file": pick a SQLite, CSV or Parquet file (or, with `directory`, a folder of data files),
+   *  reuse its saved connection or create one, and open it. */
+  async function openFile(directory = false) {
     if (!isDesktop) return void (error = DESKTOP_ONLY);
     let path: string | null;
     try {
       path = (await openDialog({
         multiple: false,
-        directory: false,
-        title: 'Open a SQLite database',
-        filters: [{ name: 'SQLite database', extensions: ['sqlite', 'sqlite3', 'db', 'db3', 's3db'] }],
+        directory,
+        title: directory ? 'Open a folder of CSV or Parquet files' : 'Open a database or data file',
+        filters: [{ name: 'SQLite, CSV or Parquet', extensions: ['sqlite', 'sqlite3', 'db', 'db3', 's3db', 'csv', 'tsv', 'parquet'] }],
       })) as string | null;
     } catch (e) {
       error = `Could not open the file picker: ${errMsg(e)}`;
@@ -129,7 +144,7 @@
     try {
       let c = conns.find((x) => x.driver === 'sqlite' && x.database === path);
       c ??= await track(api.saveConnection(
-        { id: '', name: path.split('/').pop()!.replace(/\.[^.]+$/, ''), driver: 'sqlite', kind: 'SQLite', tags: ['LOCAL'], host: '', port: '', user: '', database: path },
+        { id: '', name: directory ? fileName(path) : fileTitle(path), driver: 'sqlite', kind: directory ? 'CSV / Parquet files' : fileKind(path), tags: ['LOCAL'], host: '', port: '', user: '', database: path },
         null,
       ));
       await reload();
@@ -245,7 +260,8 @@
           {error}
           onnew={newConnection}
           onurl={(p) => edit(null, undefined, p)}
-          onopenfile={openFile}
+          onopenfile={() => openFile()}
+          onopenfolder={() => openFile(true)}
           onopen={openHere}
           onedit={(c) => edit(c)}
         />
