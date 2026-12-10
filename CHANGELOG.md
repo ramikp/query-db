@@ -4,10 +4,19 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-10
+
 ### Added
 
 - The new-connection picker is a compact two-step modal.
-- The welcome screen is always full screen, with a narrower left panel and an empty state when nothing is saved.
+- Connections can be grouped into folders on the start screen.
+- The welcome screen has a narrower left panel and an empty state when nothing is saved.
+- The docs site is a static HTML landing page.
+
+### Changed
+
+- The window always opens maximized, so the animated resize between home and workspace is gone.
+- Linux releases no longer build a Snap or a `.deb`; the AppImage is the Linux download.
 
 ## [1.4.1] - 2026-12-09
 
