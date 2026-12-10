@@ -1,6 +1,5 @@
 <script lang="ts">
   import { mod } from './lib/platform';
-  import { setTitleBar } from './lib/theme.svelte';
   import { fade } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
@@ -153,7 +152,7 @@
     }
   }
 
-  // The window always opens maximized (tauri.conf.json); this only sets how small it can get.
+  // The window opens maximized (see the show() below); this only sets how small it can get.
   const MIN: [number, number] = [900, 600];
   let settled = $state(false);
   const veiled = $derived(isDesktop && !settled);
@@ -170,8 +169,6 @@
     getCurrentWindow().setTitle(c ? `QueryDB - ${c.name} (${where})` : 'QueryDB').catch(() => {});
   });
 
-  $effect(() => setTitleBar(screen === 'main' ? '--sunken' : '--surface'));
-
   // Start-up: the window stays hidden (tauri.conf.json) until the start screen has painted at its first size, so there is
   // no blank frame; then the loading state is held for a moment so it is actually seen.
   let booting = $state(isDesktop);
@@ -180,7 +177,8 @@
     if (!isDesktop || shown || !settled) return;
     shown = true;
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      getCurrentWindow().show().catch(() => {});
+      // maximize again once visible: sizing the hidden window can drop the state set in tauri.conf.json
+      getCurrentWindow().show().then(() => getCurrentWindow().maximize()).catch(() => {});
       setTimeout(() => (booting = false), 1300);
     }));
   });
