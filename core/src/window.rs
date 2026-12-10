@@ -1,7 +1,7 @@
 //! Window chrome. The window itself always opens maximized (tauri.conf.json).
 use crate::R;
 
-/// Colours the native title bar to match the page (`bg` / `fg` are `#rrggbb`). Windows 11 only; older Windows and
+/// Colours the native title bar (`bg` / `fg` are `#rrggbb`). Windows 11 only; older Windows and
 /// other platforms ignore it (macOS has no title bar to colour, Linux title bars belong to the desktop).
 #[tauri::command]
 pub(crate) fn titlebar_color(window: tauri::WebviewWindow, bg: String, fg: String) -> R<()> {

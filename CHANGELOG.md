@@ -4,6 +4,20 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-10
+
+### Added
+
+- In-app updates: the start screen shows when a newer version is available, and **Update now** installs it and restarts. Versions up to 1.5.1 need one manual download first.
+
+### Changed
+
+- The start screen's left panel shows the version, a short description and the supported databases.
+
+### Fixed
+
+- The window opens maximized again.
+
 ## [1.5.1] - 2026-12-10
 
 ### Fixed
