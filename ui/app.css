@@ -6,6 +6,8 @@
   --bg: #fafafa;          /* window background */
   --surface: #ffffff;     /* cards, grid, inputs */
   --sunken: #f5f5f5;      /* sidebar, bars */
+  --titlebar: #e5e5e5;    /* native title bar (Windows 11) and app frame; same as --border, must be #rrggbb */
+  --titlebar-text: #0a0a0a;
   --hover: #ebebeb;
   --border: #e5e5e5;
   --border-soft: #f0f0f0;
@@ -40,6 +42,8 @@
   --bg: #0a0a0a;
   --surface: #171717;
   --sunken: #101010;
+  --titlebar: #232323;    /* --border as it looks over --bg */
+  --titlebar-text: #fafafa;
   --hover: #262626;
   --border: rgba(255, 255, 255, 0.1);
   --border-soft: rgba(255, 255, 255, 0.06);
@@ -79,6 +83,8 @@ body {
 }
 input, textarea, select, .sel-text { -webkit-user-select: text; user-select: text; }
 [hidden] { display: none !important; }
+/* frame in the title bar's colour; drawn over the page because the window's own border is hidden when maximized */
+body::after { content: ''; position: fixed; inset: 0; z-index: 9999; border: 2px solid var(--titlebar); border-top: 0; pointer-events: none; }
 .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
 h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
 .err { color: var(--danger); } .ok { color: var(--ok); }

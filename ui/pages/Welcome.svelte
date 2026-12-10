@@ -10,8 +10,10 @@
   import Badge from '../components/shared/Badge.svelte';
   import ThemeToggle from '../components/shared/ThemeToggle.svelte';
   import { getVersion } from '@tauri-apps/api/app';
-  import { isDesktop } from '../lib/api';
+  import { errMsg, isDesktop } from '../lib/api';
   import { allTags } from '../lib/tags.svelte';
+  import { check, type Update } from '@tauri-apps/plugin-updater';
+  import { relaunch } from '@tauri-apps/plugin-process';
 
   let { conns, openIds, error, onnew, onurl, onopenfile, onopenfolder, onopen, onedit }: {
     conns: Conn[]; // every saved connection, most recently used first
@@ -33,6 +35,25 @@
   let opening = $state(false); // the Open menu
   const SUPPORTED = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'MongoDB', 'Neo4j', 'Supabase'];
   if (isDesktop) getVersion().then((v) => (version = v), () => {});
+
+  // A newer signed release, looked for at start-up: download, install and restart from here.
+  let update = $state.raw<Update | null>(null); // raw: a proxy would break the plugin object's private fields
+  let updating = $state(false);
+  let status = $state(''); // why an install failed
+  if (isDesktop) check().then((u) => (update = u), () => {}); // quiet when it fails: being offline is normal
+
+  async function install() {
+    if (!update || updating) return;
+    updating = true;
+    status = '';
+    try {
+      await update.downloadAndInstall();
+      await relaunch(); // Windows has already quit for its installer by now
+    } catch (e) {
+      status = `Update failed: ${errMsg(e)}`;
+      updating = false;
+    }
+  }
 
   let tree = $state(localStorage.getItem('querydb.welcomeTree') === '1'); // flat list, or folders you can collapse
   const setTree = (v: boolean) => { tree = v; localStorage.setItem('querydb.welcomeTree', v ? '1' : '0'); };
@@ -114,17 +135,22 @@
   <aside class="hero brand-panel" data-tauri-drag-region>
     <div class="hero-in">
       <img src="/icon.png" width="104" height="104" alt="" />
-      <h1>QueryDB {#if version}<span class="ver">{version}</span>{/if}</h1>
-      <p>Browse, query and understand every database you work with, in one fast, native app.</p>
-      <ul class="feats">
-        <li><Icon name="table" size={16} /><span><b>Explore your data</b>Browse tables, sort and filter rows, and fix a value right in the grid.</span></li>
-        <li><Icon name="query" size={16} /><span><b>Query with confidence</b>A quick editor with full history, so any past query is one click away.</span></li>
-        <li><Icon name="diagram" size={16} /><span><b>See the big picture</b>Diagrams show how your tables and relationships fit together.</span></li>
+      <h1>QueryDB</h1>
+      {#if version}<span class="ver">Version {version}</span>{/if}
+      <p class="about">Browse, query and edit your data<br />across all your databases.</p>
+      <ul class="dbs" aria-label="Works with">
+        {#each SUPPORTED as k (k)}<li title={k}><Badge kind={k} /></li>{/each}
       </ul>
-      <div class="works">
-        <ul class="dbs" aria-label="Works with">
-          {#each SUPPORTED as k (k)}<li title={k}><Badge kind={k} /></li>{/each}
-        </ul>
+      <!-- Keeps its height while empty, so the panel doesn't shift when the check answers. -->
+      <div class="upgrade" role="status">
+        {#if update}
+          <p class="new">Update available: version {update.version}</p>
+          <div class="actions">
+            <button type="button" disabled={updating} onclick={install}>{updating ? 'Updating…' : 'Update now'}</button>
+            <a href="https://github.com/ramikp/query-db/releases/tag/v{update.version}" target="_blank">What's new</a>
+          </div>
+        {/if}
+        {#if status}<p class="status-line sel-text">{status}</p>{/if}
       </div>
     </div>
     <p class="safe"><Icon name="lock" size={11} />Passwords stay in your {vault}.</p>
@@ -260,22 +286,27 @@
 
   /* Colours come from .brand-panel (app.css), shared with the Connections page. */
   /* Centred, sitting a little above the middle: a Mac about-box, not a landing page. */
-  .hero { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 32px 32px 14px; text-align: center; }
-  .hero-in { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 24px; }
+  .hero { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 32px 32px 18px; text-align: center; }
+  .hero-in { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .hero img { display: block; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.22)); }
-  h1 { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 14px 0 0; font-size: 30px; font-weight: 700; letter-spacing: -0.035em; color: var(--h-text); }
-  .ver { font-size: 12px; font-weight: 500; letter-spacing: 0; padding: 2px 7px; border-radius: 6px; background: var(--h-chip); color: var(--h-faint); box-shadow: 0 0 0 1px var(--border-soft); font-variant-numeric: tabular-nums; }
-  :global([data-theme='dark']) .ver { background: rgba(255, 255, 255, 0.1); box-shadow: none; }
-  .hero p { max-width: 320px; margin: 14px 0 0; font-size: 14px; line-height: 1.55; color: var(--h-soft); }
-  .feats { display: flex; flex-direction: column; gap: 16px; max-width: 330px; margin: 24px 0 0; padding: 0; list-style: none; text-align: left; }
-  .feats li { display: flex; align-items: flex-start; gap: 12px; font-size: 12.5px; line-height: 1.45; color: var(--h-soft); }
-  .feats b { display: block; margin-bottom: 2px; font-size: 13px; font-weight: 600; color: var(--h-text); }
-  .feats :global(svg) { flex: none; margin-top: 1px; color: var(--h-faint); }
-  .works { margin-top: 28px; }
-  /* What we connect to: one row of the same badges as the New connection tiles. */
-  .dbs { display: flex; justify-content: center; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  h1 { margin: 16px 0 0; font-size: 34px; font-weight: 700; letter-spacing: -0.035em; color: var(--h-text); }
+  .ver { margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--h-faint); font-variant-numeric: tabular-nums; }
+  .about { white-space: pre-line; margin: 18px 0 0; line-height: 1.6; font-size: 14px; color: var(--h-soft); }
+  .dbs { display: flex; justify-content: center; gap: 8px; margin: 72px 0 0; padding: 0; list-style: none; }
   .dbs :global(.badge) { width: 34px; height: 34px; border-radius: 10px; font-size: 11px; }
-  .hero .safe { display: flex; align-items: center; justify-content: center; max-width: none; gap: 6px; min-height: 32px; margin: 0; font-size: 10.5px; color: var(--h-faint); }
+  .upgrade { min-height: 96px; display: flex; flex-direction: column; align-items: center; }
+  .new { margin: 18px 0 0; font-size: 14px; font-weight: 500; color: color-mix(in srgb, var(--bolt) 65%, var(--h-text)); }
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .actions button, .actions a {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 100px; height: 30px; padding: 0 14px;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--h-chip); color: var(--h-text);
+    font: inherit; font-size: 13px; text-decoration: none; cursor: pointer;
+  }
+  .actions button:hover, .actions a:hover { background: var(--hover); }
+  .actions button:disabled { opacity: 0.6; cursor: progress; }
+  .actions button:focus-visible, .actions a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .status-line { margin: 10px 0 0; font-size: 12px; line-height: 18px; color: var(--h-faint); }
+  .safe { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; font-size: 10.5px; color: var(--h-faint); }
   .corner { position: absolute; top: 14px; right: 16px; z-index: 1; display: flex; }
   footer .theme { margin-left: auto; display: flex; }
 
