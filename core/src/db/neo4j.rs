@@ -320,7 +320,7 @@ mod tests {
     async fn against_a_real_server() {
         let Ok(pw) = std::env::var("QUERYDB_NEO4J_PASSWORD") else { return };
         let c = Conn { id: "t".into(), name: "t".into(), driver: "neo4j".into(), kind: String::new(), tags: vec![],
-            host: String::new(), port: String::new(), user: String::new(), database: String::new(), srv: false, last_used: None };
+            host: String::new(), port: String::new(), user: String::new(), database: String::new(), srv: false, last_used: None, folder: String::new() };
         let (g, db) = connect(&c, &pw).await.unwrap();
         let (grid, n) = command(&g, &db, true, "UNWIND [1, 2] AS x RETURN x, 'a' AS y, date('2026-01-02') AS d", 1).await.unwrap();
         assert_eq!((grid.columns, n), (vec!["x".to_string(), "y".into(), "d".into()], 2));

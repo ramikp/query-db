@@ -4053,8 +4053,6 @@ dependencies = [
  "keyring",
  "mongodb",
  "neo4rs",
- "objc2-app-kit",
- "objc2-foundation",
  "parquet",
  "serde",
  "serde_json",

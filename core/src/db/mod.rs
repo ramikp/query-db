@@ -233,7 +233,7 @@ mod tests {
 
     fn conn(driver: &str, database: String) -> Conn {
         Conn { id: "t".into(), name: "t".into(), driver: driver.into(), kind: String::new(), tags: vec!["LOCAL".into()],
-            host: "localhost".into(), port: String::new(), user: std::env::var("QUERYDB_PG_USER").unwrap_or_default(), database, srv: false, last_used: None }
+            host: "localhost".into(), port: String::new(), user: std::env::var("QUERYDB_PG_USER").unwrap_or_default(), database, srv: false, last_used: None, folder: String::new() }
     }
 
     #[tokio::test]

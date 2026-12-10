@@ -9,11 +9,13 @@
 
   // Connection details as a modal dialog. Opened over the database picker (new), the connection list (edit)
   // or the Welcome page (a URL pasted into its search). New connections can also be filled from a pasted URL here. The native <dialog> gives Esc-to-close, a focus trap and a backdrop.
-  let { conn, kind: preKind, prefill, onclose, onsaved, ondeleted }: {
+  let { conn, kind: preKind, prefill, onclose, onchange, onsaved, ondeleted }: {
     conn: Conn | null;
     kind?: string;
     prefill?: Prefill; // from a pasted connection URL (new connections only)
     onclose: () => void;
+    /** New connections only: back to the database picker. */
+    onchange: () => void;
     /** `connect`: open the workspace after saving (Connect) or go to the connection list (Save). */
     onsaved: (c: Conn, connect: boolean) => Promise<void>;
     ondeleted: () => void;
@@ -24,6 +26,7 @@
   let kind = $state(init.seed?.kind || init.preKind || 'PostgreSQL');
   let tags = $state<string[]>(init.conn?.tags ?? ['LOCAL']);
   let name = $state(init.seed?.name ?? '');
+  let folder = $state(init.conn?.folder ?? '');
   let host = $state(init.seed?.host ?? '');
   let port = $state(init.seed?.port ?? '');
   let user = $state(init.seed?.user ?? '');
@@ -64,7 +67,7 @@
   });
 
   const current = (): Conn => ({
-    id: savedId, name: name.trim(), driver: k.driver ?? 'postgres', kind, tags: [...tags], // only kinds with a driver get here
+    id: savedId, name: name.trim(), driver: k.driver ?? 'postgres', kind, tags: [...tags], folder: folder.trim(), // only kinds with a driver get here
     host: host.trim(), port: port.trim() || String(k.port ?? ''), user: user.trim() || k.user || '', database: database.trim(),
     srv: (mongo || neo) && srv,
   });
@@ -112,9 +115,8 @@
   }
 </script>
 
-<!-- Clicking the backdrop (the dialog element itself, outside the panel) closes it, like Esc. -->
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} onclose={onclose} onclick={(ev) => ev.target === dialog && dialog?.close()} aria-labelledby="dlg-title">
+<!-- Clicking outside doesn't close it (Esc and the ✕ do), so a stray click can't lose what was typed. -->
+<dialog bind:this={dialog} onclose={onclose} aria-labelledby="dlg-title">
   <form class="panel" autocomplete="off" onsubmit={(ev) => { ev.preventDefault(); save(true); }}>
     <div class="progress" class:on={!!busy} role="progressbar" aria-label="Working" aria-hidden={!busy}></div>
     <header style:--k={kindColor(k)}>
@@ -123,6 +125,9 @@
         <h2 id="dlg-title">{conn ? `Edit ${conn.name}` : 'New connection'}</h2>
         <p>{kind}</p>
       </div>
+      {#if !conn}
+        <button type="button" class="change" onclick={onchange}><Icon name="back" size={14} stroke={2.2} />Change database</button>
+      {/if}
       <button type="button" class="x" aria-label="Close" onclick={() => dialog?.close()}>
         <Icon name="close" size={16} />
       </button>
@@ -143,6 +148,10 @@
           <span>Name</span>
           <!-- svelte-ignore a11y_autofocus -->
           <input bind:value={name} placeholder="shop-dev" autofocus />
+        </label>
+        <label class="row">
+          <span>Folder</span>
+          <input bind:value={folder} placeholder="Optional, e.g. Client A/Prod" />
         </label>
         <div class="row">
           <span id="env-label">Tags</span>
@@ -206,24 +215,24 @@
 
     <footer>
       {#if conn}
-        <button type="button" class="ghost danger" onclick={remove}>{deleteArmed ? 'Click again to delete' : 'Delete'}</button>
+        <button type="button" class="ghost danger" onclick={remove}><Icon name="trash" size={14} />{deleteArmed ? 'Click again to delete' : 'Delete'}</button>
       {/if}
-      <button type="button" class="ghost" disabled={!!busy} onclick={test}>{#if busy === 'test'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{/if}Test</button>
+      <button type="button" class="ghost" disabled={!!busy} onclick={test}>{#if busy === 'test'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{:else}<Icon name="plug" size={14} />{/if}Test</button>
       <p class="status {status.cls} sel-text" role="status">{status.text}</p>
-      <button type="button" class="ghost" disabled={!!busy} onclick={() => save(false)}>{#if busy === 'save'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{/if}Save</button>
-      <button type="submit" class="primary" disabled={!!busy}>{#if busy === 'connect'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{/if}Connect</button>
+      <button type="button" class="ghost" disabled={!!busy} onclick={() => save(false)}>{#if busy === 'save'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{:else}<Icon name="check" size={14} stroke={2.2} />{/if}Save</button>
+      <button type="submit" class="primary" disabled={!!busy}>{#if busy === 'connect'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{:else}<Icon name="play" size={13} stroke={2.2} />{/if}Connect</button>
     </footer>
   </form>
 </dialog>
 
 <style>
   dialog {
-    width: min(540px, calc(100vw - 48px));
+    width: min(640px, calc(100vw - 48px));
     max-height: calc(100vh - 48px);
     padding: 0;
     overflow: hidden; /* clips the progress line to the corners */
     border: 1px solid var(--border);
-    border-radius: 22px;
+    border-radius: 16px;
     background: var(--surface);
     color: var(--text);
     box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.45);
@@ -238,6 +247,8 @@
   .title { flex: 1; min-width: 0; }
   h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-3); }
+  .change { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+  .change:hover { border-color: var(--text-3); color: var(--text); }
   .x { align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: 999px; background: none; color: var(--text-3); cursor: pointer; }
   .x:hover { background: var(--hover); color: var(--text); }
 
@@ -249,7 +260,7 @@
   .vault { display: flex; align-items: center; gap: 5px; }
 
   .url { display: flex; flex-direction: column; gap: 6px; }
-  .or { display: flex; align-items: center; gap: 10px; margin: 4px 0; font-size: 11.5px; color: var(--text-3); }
+  .or { display: flex; align-items: center; gap: 10px; margin: 4px auto; font-size: 11.5px; color: var(--text-3); }
   .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
   .url input { height: 52px; width: 100%; padding: 0 14px; border: 1px dashed var(--border); border-radius: 12px; background: var(--sunken); color: var(--text); font-size: 12.5px; }
   .url input:focus { outline: none; border: 1px solid var(--accent); box-shadow: 0 0 0 3px var(--focus); }

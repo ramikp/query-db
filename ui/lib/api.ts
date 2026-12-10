@@ -19,6 +19,7 @@ export interface Conn {
   driver: Driver;
   kind: string;
   tags: Env[]; // LOCAL / DEV / STAGING / PROD and/or the user's own
+  folder?: string; // optional group on the start screen
   host: string;
   port: string;
   user: string;
@@ -42,7 +43,6 @@ export interface Page {
 /** `password`: null keeps the stored one (edit mode). */
 export const api = {
   /** Animated resize: fill the screen's visible area, or w × h centred. */
-  fitWindow: (w: number, h: number, fill: boolean) => invoke<void>('fit_window', { w, h, fill }),
   listConnections: () => (isDesktop ? invoke<Conn[]>('list_connections') : Promise.resolve([] as Conn[])), // preview: none saved
   saveConnection: (conn: Conn, password: string | null) => invoke<Conn>('save_connection', { conn, password }),
   deleteConnection: (id: string) => invoke<void>('delete_connection', { id }),

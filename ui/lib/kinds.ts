@@ -97,6 +97,8 @@ export const kindOf = (label: string): Kind => KINDS.find((k) => k.label === lab
 export const kindColor = (k: Kind): string => (k.logo ? `#${k.logo.hex}` : TINT[k.tint]);
 
 /** Server part of the address (SRV: a DNS seed list, so no port). Not for SQLite. */
+/** The host alone, for the connection lists (the port is in the details and the URL). */
+export const hostOf = (c: Conn): string => c.host || 'localhost';
 export const hostPort = (c: Conn): string => (c.srv && c.driver === 'mongodb' ? c.host : `${c.host || 'localhost'}:${c.port || kindOf(c.kind).port}`);
 
 /** Last part of a file path, for either separator (Windows paths from the file picker use \). */
