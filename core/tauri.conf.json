@@ -17,15 +17,10 @@
         "visible": false,
         "width": 900,
         "height": 580,
+        "maximized": true,
         "minWidth": 760,
         "minHeight": 500,
-        "center": true,
-        "titleBarStyle": "Overlay",
-        "hiddenTitle": true,
-        "trafficLightPosition": {
-          "x": 20,
-          "y": 34
-        }
+        "center": true
       }
     ],
     "security": {
@@ -36,6 +31,7 @@
     "active": true,
     "license": "Apache-2.0",
     "macOS": { "signingIdentity": "-" },
+    "windows": { "nsis": { "licenseFile": "../LICENSE" } },
     "resources": { "../LICENSE": "LICENSE" },
     "targets": [
       "app",

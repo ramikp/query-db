@@ -15,6 +15,7 @@ export const ICONS = {
   eye: '<path d="M2.5 12C4.5 7.5 8 5 12 5s7.5 2.5 9.5 7c-2 4.5-5.5 7-9.5 7s-7.5-2.5-9.5-7Z"/><circle cx="12" cy="12" r="3"/>',
   folder: '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.2a2 2 0 0 1 1.6.8L11.5 6.5h7A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z"/>',
   history: '<path d="M3 12a9 9 0 1 0 2.64-6.36L3 8.3"/><path d="M3 3.5v4.8h4.8"/><path d="M12 7.5V12l3 2"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v10a2 2 0 0 0 2 2h3v-6h4v6h3a2 2 0 0 0 2-2V9"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 16.5v-5M12 7.8h.01"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
@@ -32,6 +33,8 @@ export const ICONS = {
   /** New query: a console window with a +. */
   queryAdd: '<path d="M13 3.5H5.5A2.5 2.5 0 0 0 3 6v12.5A2.5 2.5 0 0 0 5.5 21H18a2.5 2.5 0 0 0 2.5-2.5V11"/><path d="m7.5 10.5 3 2.75-3 2.75M13 16h3.5"/><path d="M18.5 2.5v6M15.5 5.5h6"/>',
   refresh: '<path d="M20.5 12a8.5 8.5 0 1 1-2.49-6.01L20.5 8.5"/><path d="M20.5 3.5v5h-5"/>',
+  tri: '<path d="m7 9 5 6.5L17 9z" fill="currentColor"/>',
+  tree: '<path d="M4 5h7M7 5v14M7 12h4M7 19h4M14 12h6M14 19h6"/>',
   rows: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.5-4.5"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/>',

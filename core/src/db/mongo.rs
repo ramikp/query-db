@@ -247,7 +247,7 @@ mod tests {
             return;
         }
         let c = Conn { id: "t".into(), name: "t".into(), driver: "mongodb".into(), kind: "MongoDB".into(), tags: vec!["LOCAL".into()],
-            host: "localhost".into(), port: String::new(), user: String::new(), database: "querydb_test".into(), srv: false, last_used: None };
+            host: "localhost".into(), port: String::new(), user: String::new(), database: "querydb_test".into(), srv: false, last_used: None, folder: String::new() };
         let (client, db) = connect(&c, "").await.unwrap();
         client.database(&db).drop().await.unwrap();
         let ins = command(&client, &db, r#"{"insert": "users", "documents": [{"name": "Aarav", "plan": "pro"}, {"name": "Priya", "plan": "free", "visits": 3}]}"#).await.unwrap();

@@ -4,6 +4,11 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- The new-connection picker is a compact two-step modal.
+- The welcome screen is always full screen, with a narrower left panel and an empty state when nothing is saved.
+
 ## [1.4.1] - 2026-12-09
 
 ### Changed

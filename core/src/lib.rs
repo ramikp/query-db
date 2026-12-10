@@ -29,7 +29,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             window::titlebar_color,
-            window::fit_window,
             commands::save_text,
             commands::save_bytes,
             commands::databases,

@@ -6,7 +6,7 @@
   import { keys, mod, vault } from '../lib/platform';
   import Icon from '../components/icons/Icon.svelte';
   import type { Conn } from '../lib/api';
-  import { ago, hostPort, kindColor, kindOf, parseUrl, tagColor, type Prefill } from '../lib/kinds';
+  import { ago, hostOf, kindColor, kindOf, parseUrl, tagColor, type Prefill } from '../lib/kinds';
   import Badge from '../components/shared/Badge.svelte';
   import ThemeToggle from '../components/shared/ThemeToggle.svelte';
   import { getVersion } from '@tauri-apps/api/app';
@@ -34,11 +34,15 @@
   const SUPPORTED = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'MongoDB', 'Neo4j', 'Supabase'];
   if (isDesktop) getVersion().then((v) => (version = v), () => {});
 
+  let tree = $state(localStorage.getItem('querydb.welcomeTree') === '1'); // flat list, or folders you can collapse
+  const setTree = (v: boolean) => { tree = v; localStorage.setItem('querydb.welcomeTree', v ? '1' : '0'); };
+  let shut = $state<string[]>([]); // collapsed folders
   let tag = $state('All');
-  let showAll = $state(false);
+  let recentOnly = $state(true);
+  const showAll = $derived(!recentOnly || tree); // Tree always lists every connection
   const RECENT = 6;
   const tags = $derived(allTags(conns.flatMap((c) => c.tags)).filter((t) => conns.some((c) => c.tags.includes(t))));
-  const list = $derived(
+  const found = $derived(
     q.trim() || showAll
       ? conns.filter(
           (c) => (!showAll || tag === 'All' || c.tags.includes(tag))
@@ -46,6 +50,25 @@
         )
       : conns.slice(0, RECENT),
   );
+  // All view, no search: grouped by folder (unfiled first), with a header above each folder's first row.
+  const grouped = $derived(tree && !q.trim());
+  // A folder is a path: "Client A/Prod" sits inside "Client A".
+  const segs = (c?: Conn) => (c?.folder ?? '').split('/').map((s) => s.trim()).filter(Boolean);
+  const paths = (c?: Conn) => segs(c).map((_, d, a) => a.slice(0, d + 1).join('/'));
+  const byPath = (a: Conn, b: Conn) => {
+    const [x, y] = [segs(a), segs(b)];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i].localeCompare(y[i]);
+    return x.length - y.length;
+  };
+  const shown = $derived(grouped ? [...found].sort(byPath) : found);
+  const list = $derived(grouped ? shown.filter((c) => !paths(c).some((p) => shut.includes(p))) : shown); // what ↑/↓ and ⌘1–9 walk
+  /** Folder headers that start above row i, unless an enclosing folder is collapsed. */
+  const heads = (i: number) => {
+    if (!grouped) return [];
+    const [now, was] = [paths(shown[i]), paths(shown[i - 1])];
+    return now.flatMap((p, d) => (p !== was[d] && !now.slice(0, d).some((a) => shut.includes(a)) ? [{ p, d, name: segs(shown[i])[d] }] : []));
+  };
+  const fold = (f: string) => (shut = shut.includes(f) ? shut.filter((x) => x !== f) : [...shut, f]);
 
   $effect(() => {
     if (!list.some((c) => c.id === picked)) picked = list[0]?.id ?? null;
@@ -86,12 +109,18 @@
 </script>
 
 <!-- Split: a centred brand panel on the left (who we are, what we connect to), the launcher on the right. -->
-<main class="welcome">
+<!-- With nothing saved there is no search box, so a pasted connection URL is caught here instead. -->
+<main class="welcome" {onpaste}>
   <aside class="hero brand-panel" data-tauri-drag-region>
     <div class="hero-in">
       <img src="/icon.png" width="104" height="104" alt="" />
       <h1>QueryDB {#if version}<span class="ver">{version}</span>{/if}</h1>
-      <p>A fast, native database client. Browse tables, run queries and edit rows on all your servers.</p>
+      <p>Browse, query and understand every database you work with, in one fast, native app.</p>
+      <ul class="feats">
+        <li><Icon name="table" size={16} /><span><b>Explore your data</b>Browse tables, sort and filter rows, and fix a value right in the grid.</span></li>
+        <li><Icon name="query" size={16} /><span><b>Query with confidence</b>A quick editor with full history, so any past query is one click away.</span></li>
+        <li><Icon name="diagram" size={16} /><span><b>See the big picture</b>Diagrams show how your tables and relationships fit together.</span></li>
+      </ul>
       <div class="works">
         <ul class="dbs" aria-label="Works with">
           {#each SUPPORTED as k (k)}<li title={k}><Badge kind={k} /></li>{/each}
@@ -102,9 +131,12 @@
   </aside>
 
   <section class="side">
-    <div class="launcher">
+    <!-- With nothing saved there is no footer (the empty state has the buttons; ⌘N and ⌘O still work), so the theme switch sits in the corner. -->
+    {#if !conns.length}<span class="corner"><ThemeToggle compact /></span>{/if}
+    <div class="launcher" role="presentation" onmouseleave={() => (picked = list[0]?.id ?? null)}>
       <!-- Search (a filled field); below, a Recent | All segmented control and tag filters. -->
       <!-- Search bar edge to edge, with the Recent | All switch inside it on the right. Tag filters below, on All only. -->
+      {#if conns.length}
       <div class="head">
         <div class="top">
           <label class="search">
@@ -122,12 +154,16 @@
               autofocus
             />
             {#if q}<button type="button" class="clear" aria-label="Clear search" onclick={() => (q = '')}><Icon name="close" size={10} stroke={2.6} /></button>{/if}
-            {#if conns.length}
+            {#if conns.length && !tree}
               <span class="seg" role="tablist" aria-label="Show">
-                <button type="button" role="tab" aria-selected={!showAll} class:on={!showAll} onclick={() => { showAll = false; tag = 'All'; }}>Recent</button>
-                <button type="button" role="tab" aria-selected={showAll} class:on={showAll} onclick={() => { showAll = true; tag = 'All'; }}>All <small>{conns.length}</small></button>
+                <button type="button" role="tab" aria-selected={!showAll} class:on={!showAll} onclick={() => { recentOnly = true; tag = 'All'; }}>Recent</button>
+                <button type="button" role="tab" aria-selected={showAll} class:on={showAll} onclick={() => { recentOnly = false; tag = 'All'; }}>All <small>{conns.length}</small></button>
               </span>
             {/if}
+            <span class="seg views" role="group" aria-label="Layout">
+              <button type="button" class:on={!tree} aria-pressed={!tree} aria-label="List" data-tip="List" onclick={() => setTree(false)}><Icon name="rows" size={14} /></button>
+              <button type="button" class:on={tree} aria-pressed={tree} aria-label="Tree" data-tip="Tree (All view)" onclick={() => setTree(true)}><Icon name="tree" size={14} /></button>
+            </span>
           </label>
         </div>
         {#if showAll && tags.length}
@@ -140,11 +176,16 @@
           </div>
         {/if}
       </div>
+      {/if}
 
-      <div class="body" id="start-list" bind:this={listEl} role="listbox" aria-label="Connections" aria-live="polite">
-          {#each list as c, i (c.id)}
+      <div class="body" class:tree={grouped} id="start-list" bind:this={listEl} role="listbox" aria-label="Connections" aria-live="polite">
+          {#each shown as c, i (c.id)}
             {@const live = openIds.includes(c.id)}
-            <div class="row" class:on={c.id === picked} style:--k={kindColor(kindOf(c.kind))}>
+            {#each heads(i) as h (h.p)}
+              <button type="button" class="folder" style:--d={h.d} aria-expanded={!shut.includes(h.p)} onclick={() => fold(h.p)}><Icon name="tri" size={11} class={shut.includes(h.p) ? 'shut' : ''} /><Icon name="folder" size={12} />{h.name}</button>
+            {/each}
+            {#if list.includes(c)}
+            <div class="row" style:--d={grouped ? segs(c).length : 0} class:on={c.id === picked} style:--k={kindColor(kindOf(c.kind))}>
               <button type="button" role="option" class="conn" aria-selected={c.id === picked}
                 disabled={!!connecting && connecting !== c.id} aria-busy={connecting === c.id}
                 onmousemove={() => (picked = c.id)} onclick={() => open(c.id)}>
@@ -155,7 +196,7 @@
                     {#each c.tags as t (t)}<span class="tag" style:--t={tagColor(t)}>{t}</span>{/each}
                   </span>
                   <span class="line2">
-                    <span class="where ellipsis" title={c.kind || c.driver}>{c.driver === 'sqlite' ? c.database : `${hostPort(c)}${c.database ? ` / ${c.database}` : ''}`}</span>
+                    <span class="where ellipsis" title={c.kind || c.driver}>{c.driver === 'sqlite' ? c.database : `${hostOf(c)}${c.database ? ` / ${c.database}` : ''}`}</span>
                   </span>
                 </span>
                 <span class="end">
@@ -168,20 +209,28 @@
               </button>
               <button type="button" class="edit" aria-label="Edit {c.name}" data-tip="Edit" data-tip-pos="end" onclick={() => onedit(c)}><Icon name="edit" size={14} /></button>
             </div>
+            {/if}
           {:else}
             <div class="none">
               {#if conns.length}
                 <p>No connection matches{q.trim() ? ` “${q.trim()}”` : ''}{tag !== 'All' ? ` in ${tag}` : ''}.</p>
                 <p class="sub"><button class="link" onclick={() => { q = ''; tag = 'All'; }}>Clear filters</button> or <button class="link" onclick={onnew}>add a new connection</button></p>
               {:else}
-                <p>No connections yet.</p>
-                <p class="sub"><button class="link" onclick={onnew}>Add your first connection</button></p>
+                <span class="empty-icon"><Icon name="database" size={34} stroke={1.6} /><i><Icon name="plus" size={14} stroke={2.6} /></i></span>
+                <h2>No connections yet</h2>
+                <p class="sub">Create your first connection to get started.</p>
+                <div class="empty-actions">
+                  <button class="primary" onclick={onnew}><Icon name="plus" size={15} stroke={2.4} />Create your first connection</button>
+                  <button onclick={onopenfile}><Icon name="table" size={15} />Open data file…</button>
+                  <button onclick={onopenfolder}><Icon name="folder" size={15} />Open data folder…</button>
+                </div>
               {/if}
             </div>
           {/each}
       </div>
 
       {#if error}<p class="error sel-text" role="alert">{error}</p>{/if}
+      {#if conns.length}
       <footer>
         <button onclick={onnew}><Icon name="plus" size={14} stroke={2.2} />New connection<kbd>{keys('⌘N')}</kbd></button>
         <!-- The system picker takes files or folders, not both, so Open asks which. ⌘O goes straight to a file. -->
@@ -198,6 +247,7 @@
         </div>
         <span class="theme" data-tips-up><ThemeToggle compact /></span>
       </footer>
+      {/if}
     </div>
   </section>
 </main>
@@ -205,25 +255,29 @@
 <style>
   .welcome {
     --bolt: #f5a524; /* the lightning bolt from the app icon */
-    flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(280px, 42%) minmax(0, 1fr); background: var(--surface);
+    flex: 1; min-width: 0; display: grid; grid-template-columns: clamp(340px, 34%, 460px) minmax(0, 1fr); background: var(--surface);
   }
 
   /* Colours come from .brand-panel (app.css), shared with the Connections page. */
   /* Centred, sitting a little above the middle: a Mac about-box, not a landing page. */
-  .hero { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 56px 32px 14px; text-align: center; }
+  .hero { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 32px 32px 14px; text-align: center; }
   .hero-in { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 24px; }
   .hero img { display: block; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.22)); }
   h1 { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 14px 0 0; font-size: 30px; font-weight: 700; letter-spacing: -0.035em; color: var(--h-text); }
   .ver { font-size: 12px; font-weight: 500; letter-spacing: 0; padding: 2px 7px; border-radius: 6px; background: var(--h-chip); color: var(--h-faint); box-shadow: 0 0 0 1px var(--border-soft); font-variant-numeric: tabular-nums; }
   :global([data-theme='dark']) .ver { background: rgba(255, 255, 255, 0.1); box-shadow: none; }
-  .hero p { max-width: 270px; margin: 14px 0 0; font-size: 14px; line-height: 1.55; color: var(--h-soft); }
+  .hero p { max-width: 320px; margin: 14px 0 0; font-size: 14px; line-height: 1.55; color: var(--h-soft); }
+  .feats { display: flex; flex-direction: column; gap: 16px; max-width: 330px; margin: 24px 0 0; padding: 0; list-style: none; text-align: left; }
+  .feats li { display: flex; align-items: flex-start; gap: 12px; font-size: 12.5px; line-height: 1.45; color: var(--h-soft); }
+  .feats b { display: block; margin-bottom: 2px; font-size: 13px; font-weight: 600; color: var(--h-text); }
+  .feats :global(svg) { flex: none; margin-top: 1px; color: var(--h-faint); }
   .works { margin-top: 28px; }
   /* What we connect to: one row of the same badges as the New connection tiles. */
   .dbs { display: flex; justify-content: center; gap: 8px; margin: 0; padding: 0; list-style: none; }
   .dbs :global(.badge) { width: 34px; height: 34px; border-radius: 10px; font-size: 11px; }
   .hero .safe { display: flex; align-items: center; justify-content: center; max-width: none; gap: 6px; min-height: 32px; margin: 0; font-size: 10.5px; color: var(--h-faint); }
+  .corner { position: absolute; top: 14px; right: 16px; z-index: 1; display: flex; }
   footer .theme { margin-left: auto; display: flex; }
-  :global(html[data-os='other']) .hero { padding-top: 32px; }
 
   .side { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
@@ -252,6 +306,8 @@
   .seg button:hover { color: var(--text); }
   .seg button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06); }
   :global([data-theme='dark']) .seg button.on { background: color-mix(in srgb, var(--text) 16%, var(--surface)); box-shadow: none; }
+  .seg button:focus-visible { outline: 2px solid var(--accent); }
+  .search .seg { margin-left: 2px; }
   .seg small { font-size: 11px; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
   .seg button:focus-visible, .chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
@@ -265,6 +321,11 @@
   /* Rows: logo (green dot when still connected), name + tags, type + where; time on the right,
      swapped for an Open hint on the selected row. Selected takes the database's brand colour. */
   .row { position: relative; }
+  .views button { padding: 0; width: 30px; justify-content: center; }
+  .search .views { margin-left: 0; }
+  .row { margin-left: calc(var(--d, 0) * 16px); }
+  .folder :global(.shut) { transform: rotate(-90deg); }
+  .folder { width: 100%; border: 0; background: none; font-family: inherit; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 12px 8px 4px calc(8px + var(--d, 0) * 16px); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
   .conn {
     position: relative; display: flex; align-items: center; gap: 13px; width: 100%; height: 58px; padding: 0 14px 0 8px;
     border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: default;
@@ -301,6 +362,15 @@
   .none { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 0 32px; text-align: center; }
   .none p { margin: 0; font-size: 14px; color: var(--text-2); }
   .none .sub { margin-top: 8px; font-size: 13px; }
+  .empty-icon { position: relative; display: grid; place-items: center; width: 70px; height: 70px; margin-bottom: 22px; border: 1px solid var(--border); border-radius: 20px; background: var(--sunken, var(--surface)); color: var(--text-2); }
+  .empty-icon i { position: absolute; right: -10px; bottom: -10px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 9px; background: var(--accent); color: var(--on-accent); box-shadow: 0 4px 12px var(--glow); }
+  .none h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+  .none h2 + .sub { margin-top: 6px; font-size: 14px; }
+  .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 26px; }
+  .empty-actions button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+  .empty-actions button:hover { border-color: var(--text-3); color: var(--text); }
+  .empty-actions .primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px var(--glow); }
+  .empty-actions .primary:hover { color: var(--on-accent); filter: brightness(1.08); }
   .link { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
   .link:hover { text-decoration: underline; }
 
