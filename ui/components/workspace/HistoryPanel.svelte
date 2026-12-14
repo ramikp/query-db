@@ -75,7 +75,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
 <style>
   /* Docked panel: same shell as the sidebar (white, rounded, bordered); only its list scrolls. */
   .panel {
-    flex: 0 0 320px; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+    flex: 0 0 320px; max-width: 40%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
     border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
     animation: dock 0.18s cubic-bezier(.2, .8, .2, 1);
   }

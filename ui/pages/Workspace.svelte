@@ -24,6 +24,7 @@
   import DbDiagram from '../components/workspace/DbDiagram.svelte';
   import NewTablePane from '../components/workspace/NewTablePane.svelte';
   import QueryEditor from '../components/workspace/QueryEditor.svelte';
+  import ResizeHandle from '../components/workspace/ResizeHandle.svelte';
   import Sidebar from '../components/workspace/Sidebar.svelte';
   import TablePane from '../components/workspace/TablePane.svelte';
   import TabBar from '../components/workspace/TabBar.svelte';
@@ -134,7 +135,10 @@
   </header>
 
   <div class="body">
-    {#if !sideHidden}<aside class="side"><Sidebar /></aside>{/if}
+    {#if !sideHidden}
+      <aside class="side"><Sidebar /></aside>
+      <ResizeHandle side="left" key="querydb.sidebarWidth" label="Sidebar width" min={200} max={480} />
+    {/if}
 
     <main class="sheet">
       {#if ws.tabs.length}<header class="bar"><TabBar /></header>{/if}
@@ -152,7 +156,10 @@
         {/if}
       </div>
     </main>
-    {#if ws.histOpen}<HistoryPanel />{/if}
+    {#if ws.histOpen}
+      <ResizeHandle side="right" key="querydb.historyWidth" label="History width" min={240} max={560} />
+      <HistoryPanel />
+    {/if}
   </div>
 </div>
 
@@ -220,7 +227,7 @@
   .body { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: var(--gap); }
   .side {
     --panel: var(--surface); /* Sidebar's sticky headings paint this too */
-    flex: 0 0 288px; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; /* only its list scrolls */
+    flex: 0 0 240px; max-width: 40%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; /* only its list scrolls */
     border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
   }
   .sheet {
@@ -234,5 +241,6 @@
     background: linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat, var(--sunken);
   }
   .stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  @media (max-width: 1100px) { .side { flex-basis: 244px; } }
+  @media (max-width: 1100px) { .side { flex-basis: 212px; } }
+  @media (min-width: 1440px) { .side { flex-basis: 288px; } }
 </style>

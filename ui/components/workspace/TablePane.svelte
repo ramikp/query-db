@@ -5,6 +5,7 @@
   import Grid from '../shared/Grid.svelte';
   import Loader from '../shared/Loader.svelte';
   import Icon from '../icons/Icon.svelte';
+  import type { IconName } from '../icons/icons';
   import AddColumnDialog from './AddColumnDialog.svelte';
   import AddIndexDialog from './AddIndexDialog.svelte';
   import AddRowDialog from './AddRowDialog.svelte';
@@ -20,7 +21,9 @@
     : `Fetching ${ws.mongo ? 'documents' : t.kind === 'label' ? 'nodes' : t.kind === 'relationship' ? 'relationships' : 'rows'}…`,
   );
 
-  const VIEWS: [View, string][] = [['data', 'Data'], ['structure', 'Structure'], ['indexes', 'Indexes'], ['diagram', 'Diagram']];
+  const VIEWS: [View, string, IconName][] = [
+    ['data', 'Data', 'table'], ['structure', 'Structure', 'columns'], ['indexes', 'Indexes', 'key'], ['diagram', 'Diagram', 'relation'],
+  ];
   let adding = $state<'' | 'row' | 'column' | 'index'>('');
   // What the footer's Add button adds in this view, and its label; none on views and Mongo structure.
   const add = $derived<[typeof adding, string] | null>(
@@ -77,14 +80,16 @@
   {#if step}<Loader {step} later />{/if}
 </div>
 
-<footer>
+<footer data-tips-up>
   <div class="start">
     <button class="btn num" class:on={prefs.rowNumbers} aria-pressed={prefs.rowNumbers} aria-label="Row numbers"
         data-tip="{prefs.rowNumbers ? 'Hide' : 'Show'} row numbers" data-tip-pos="start" onclick={toggleRowNumbers}>#</button>
-    <div class="seg" role="group" aria-label="View">
-      {#each VIEWS as [v, label] (v)}
+    <div class="seg views" role="group" aria-label="View">
+      {#each VIEWS as [v, label, icon] (v)}
         {#if (v !== 'indexes' || t.kind !== 'view') && (v !== 'diagram' || !(ws.mongo || t.kind === 'relationship'))}
-          <button class:on={t.view === v} aria-pressed={t.view === v} onclick={() => setView(v)}>{label}</button>
+          <button class:on={t.view === v} aria-pressed={t.view === v} aria-label={label} data-tip={label} onclick={() => setView(v)}>
+            <Icon name={icon} size={15} /><span>{label}</span>
+          </button>
         {/if}
       {/each}
     </div>
@@ -153,13 +158,14 @@
   .error { flex: 1; padding: 18px; font-size: 12.5px; color: var(--danger); white-space: pre-wrap; overflow: auto; }
   .blank { flex: 1; }
   footer {
+    container-type: inline-size;
     display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 44px; flex: none; padding: 0 12px 0 10px;
     border-top: 1px solid var(--border-soft); font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums;
   }
   .start { flex: none; display: flex; align-items: center; gap: 8px; }
-  .end { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+  .end { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
   .start { flex: 1 1 0; } /* both sides share the leftover width, so the count sits in the middle */
-  .info { flex: none; max-width: 40%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
+  .info { flex: 0 1 auto; min-width: 0; max-width: 40%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
   .pager { display: flex; align-items: center; height: 28px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
   .pager button { display: grid; place-items: center; width: 28px; height: 100%; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--text-2); cursor: pointer; }
   .pager button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
@@ -181,7 +187,7 @@
   .pop.sizes button.on { color: var(--accent); font-weight: 600; }
   .btn {
     display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
-    border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer;
+    border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer;
   }
   .btn:hover:not(:disabled) { border-color: var(--text-3); }
   .btn:disabled { opacity: 0.5; cursor: default; }
@@ -204,4 +210,13 @@
   .btn.num.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
   .btn.danger { color: var(--danger); }
   .btn.danger:hover:not(:disabled) { border-color: var(--danger); }
+  /* View switcher: words while they fit; in a narrow footer, icons, with the word as a tooltip. */
+  .views button > :global(svg) { display: none; }
+  .views button[data-tip]::after { content: none; }
+  @container (max-width: 800px) {
+    .views button { display: grid; place-items: center; width: 32px; padding: 0; }
+    .views button > :global(svg) { display: block; }
+    .views button > span { display: none; }
+    .views button[data-tip]:hover::after, .views button[data-tip]:focus-visible::after { content: attr(data-tip); }
+  }
 </style>
