@@ -4,7 +4,7 @@
   // the sidebar (find + objects), the sheet (tabs, then the active pane) and, when open, the history panel.
   // The path bar says where you are: type › TLS › name › database › open tab (tags at the right end), tinted with the connection's first tag colour
   // (PROD reads red at a glance); it opens the connection details. Connection, database and new query are icons on
-  // the left; the schema is picked in the sidebar footer. The window has no title bar
+  // the left; the schema is picked at the top of the sidebar. The window has no title bar
   // (core/tauri.conf.json: titleBarStyle Overlay), so the toolbar's empty space and the gaps drag the window.
   // Its state and actions live in lib/workspace.svelte.ts (`ws`); the components in components/workspace/ read it directly.
   import { isMac, keys, mod } from '../lib/platform';

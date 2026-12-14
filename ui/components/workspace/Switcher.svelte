@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Sidebar-footer switcher for the database or Postgres schema: a button with the current one, and a menu to pick another.
+  // Sidebar-header switcher for the database or Postgres schema: a button with the current one, and a menu to pick another.
   import type { Choice } from '../../lib/workspace.svelte';
   import Icon from '../icons/Icon.svelte';
 
@@ -17,6 +17,7 @@
 <div class="menu-wrap" bind:this={wrap}>
   <button class="sw" aria-haspopup="menu" aria-expanded={open} aria-label="{heading}: {choice.current ?? 'none'}" onclick={() => { open = !open; q = ''; }}>
     <Icon name={icon} />
+    <span class="label">{kind === 'db' ? 'Database' : 'Schema'}</span>
     <span class="ellipsis">{choice.current ?? '—'}</span>
     <Icon name="chevron" size={12} stroke={2.2} />
   </button>
@@ -43,16 +44,17 @@
 </div>
 
 <style>
-  /* A full-width row in the sidebar footer; its menu opens upward. */
+  /* A flush full-width band at the top of the sidebar, like the find box below it; its menu opens below (app.css). */
   .menu-wrap { flex: 1 1 auto; min-width: 0; }
   .sw {
-    width: 100%; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px 0 10px;
-    border: 0; border-radius: 999px; background: none; color: var(--text); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    width: 100%; display: flex; align-items: center; gap: 7px; height: 44px; padding: 0 14px;
+    border: 0; background: none; color: var(--text); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
   }
+  .sw .label { flex: none; font-weight: 400; color: var(--text-3); }
   .sw .ellipsis { flex: 1; text-align: left; }
   .sw:hover, .sw[aria-expanded='true'] { background: var(--hover); }
   .sw :global(svg) { flex: none; color: var(--text-3); }
-  .menu { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; width: 100%; min-width: 240px; }
+  .menu { left: 0; width: 100%; }
   .menu button { justify-content: flex-start; gap: 9px; }
   .menu :global(.tick) { margin-left: auto; }
   input { width: calc(100% - 8px); height: 30px; margin: 0 4px 6px; padding: 0 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; outline: none; }

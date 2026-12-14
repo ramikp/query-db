@@ -9,6 +9,7 @@
   import { keys as keyTip, mod } from '../../lib/platform';
   import { prefs } from '../../lib/prefs.svelte';
   import { RO, ws } from '../../lib/workspace.svelte';
+  import NoRows from '../icons/NoRows.svelte';
   import EditCellDialog from '../workspace/EditCellDialog.svelte';
 
   type Row = (string | null)[];
@@ -73,17 +74,21 @@
   type ColInfo = { nullable: boolean; dflt: string | null; type: string; pk: boolean };
   let info = $state<Record<string, ColInfo>>({}); // from the table's structure, for the boxes' hints
   let infoFor = '';
+  let infoDone = $state(false); // the structure has answered (or failed): until then an empty table's header isn't known
   function loadInfo() {
     if (!table || infoFor === table) return;
     const t = (infoFor = table);
+    infoDone = false;
     api.structure(t).then((g) => {
       if (table === t) info = Object.fromEntries(g.rows.map((r) => [r[0] ?? '', { nullable: r[2] !== 'NO', dflt: r[3], type: r[1] ?? '', pk: /PRI/i.test(r[4] ?? '') }]));
-    }, () => {});
+    }, () => {}).finally(() => { if (table === t) infoDone = true; });
   }
   // An empty table may not report its columns: then the structure's names stand in.
+  $effect(() => { if (table && !grid.columns.length) untrack(loadInfo); }); // so an empty table still shows its header
   const names = $derived(grid.columns.length ? grid.columns : Object.keys(info));
   // hidden columns come back while there are new rows, so a required one can still be filled in
   const shown = $derived(names.map((_, i) => i).filter((i) => mine?.added.length || !hidden.includes(names[i])));
+  const waiting = $derived(!!table && !grid.columns.length && !grid.rows.length && !grid.affected && !infoDone);
   const hint = (c: string) => {
     const i = info[c];
     if (!i) return '';
@@ -176,6 +181,16 @@
     ev.stopPropagation();
     if (ev.key === 'Enter') keep();
     else edit = null;
+  }
+
+  // Right-click menu on a cell: copy the value or the row, edit the cell, delete the row.
+  let ctx = $state<{ x: number; y: number; i: number; j: number } | null>(null);
+  const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
+  function openMenu(ev: MouseEvent, i: number, j: number) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    sel = i;
+    ctx = { x: Math.min(ev.clientX, innerWidth - 200), y: Math.min(ev.clientY, innerHeight - 170), i, j };
   }
 
   /** Del: marks the row for deletion, or unmarks it. */
@@ -279,13 +294,20 @@
   });
 </script>
 
-<svelte:window onkeydown={winKey} />
+<svelte:window onkeydown={(ev) => { if (ev.key === 'Escape') ctx = null; winKey(ev); }} onclick={() => (ctx = null)} />
 
 <!-- focusable so Del reaches it once a row is clicked -->
-<div class="scroll" bind:this={box} tabindex="-1" role="presentation" onkeydown={gridKey}>
-  {#if !grid.rows.length && !mine?.added.length}
+<div class="scroll" class:wait={waiting} bind:this={box} tabindex="-1" role="presentation" onkeydown={gridKey}>
+  {#if waiting}
+    <!-- an empty table: its column names are on their way, so a placeholder header stands in (no message flash, no blank page) -->
+    <div class="skel" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  {:else if !grid.rows.length && !mine?.added.length && (!names.length || grid.affected)}
     <div class="empty">
-      {grid.affected ? `${grid.affected} row${grid.affected === 1 ? '' : 's'} affected` : 'No rows'}
+      {#if grid.affected}
+        <b>{grid.affected} row{grid.affected === 1 ? '' : 's'} affected</b>
+      {:else}
+        <NoRows /><b>No rows</b><span>{table ? 'This table is empty.' : 'The query returned no rows.'}</span>
+      {/if}
     </div>
   {:else}
     <table>
@@ -305,7 +327,8 @@
               {@const set = !!ch && names[j] in ch.set}
               {@const v = set ? ch!.set[names[j]] : row[j]}
               <td class:nul={v === null} class:r={right[j]} class:changed={set} class:mono={structure && (j === 1 || j === 3)} class:ty-cell={structure && j === 1}
-                title={set ? `${v ?? 'NULL'} (was ${row[j] ?? 'NULL'})` : (v ?? undefined)} class:editing={table && edit?.i === i && edit.col === j} ondblclick={() => start(i, j)}>
+                title={set ? `${v ?? 'NULL'} (was ${row[j] ?? 'NULL'})` : (v ?? undefined)} class:editing={table && edit?.i === i && edit.col === j} ondblclick={() => start(i, j)}
+                oncontextmenu={(ev) => openMenu(ev, i, j)}>
                 {v ?? 'NULL'}
                 {#if table && edit?.i === i && edit.col === j}
                   <input {@attach focus} aria-label={grid.columns[j]} bind:value={edit.value} placeholder={edit.isNull ? 'NULL' : ''}
@@ -334,6 +357,7 @@
         {/if}
       </tbody>
     </table>
+    {#if !grid.rows.length && !mine?.added.length}<div class="empty"><NoRows /><b>No rows</b><span>{table ? 'This table is empty.' : 'The query returned no rows.'}</span></div>{/if}
   {/if}
 </div>
 
@@ -366,6 +390,21 @@
   </div>
 {/if}
 
+{#if ctx}
+  {@const c = ctx}
+  {@const row = grid.rows[c.i]}
+  {#if row}
+    <div class="menu ctx" role="menu" aria-label="Cell actions" style:left="{c.x}px" style:top="{c.y}px">
+      <button role="menuitem" onclick={() => copy(valueOf(row, c.j) ?? 'NULL')}>Copy value</button>
+      <button role="menuitem" onclick={() => copy(shown.map((j) => valueOf(row, j) ?? 'NULL').join('\t'))}>Copy row</button>
+      {#if table}
+        <button role="menuitem" disabled={ws.readOnly || busy} title={ws.readOnly ? RO : undefined} onclick={() => start(c.i, c.j)}>Edit cell</button>
+        <button role="menuitem" class="danger" disabled={ws.readOnly || busy} title={ws.readOnly ? RO : undefined} onclick={() => toggleDelete(c.i)}>{changeOf(row)?.del ? 'Undo delete' : 'Delete row'}</button>
+      {/if}
+    </div>
+  {/if}
+{/if}
+
 {#if long && table}
   {@const l = long}
   <EditCellDialog {table} columns={grid.columns} row={l.row} col={l.col} current={l.value} onclose={() => (long = null)}
@@ -380,8 +419,19 @@
     flex: 1; min-height: 0; overflow: auto;
     background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--row) - 1px), var(--border-soft) calc(var(--row) - 1px) var(--row)) local, var(--surface);
   }
-  .scroll:has(.empty) { background: var(--surface); }
-  .empty { padding: 48px 16px; text-align: center; color: var(--text-3); font-size: 13px; }
+  .scroll.wait { background: var(--surface); } /* no row lines while the header is still on its way */
+  .skel { display: flex; align-items: center; gap: 40px; height: var(--row); padding: 0 16px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--sunken) 55%, var(--surface)); }
+  .skel i { width: 72px; height: 8px; border-radius: 999px; background: var(--border); animation: skel 1.1s ease-in-out infinite alternate; }
+  .skel i:nth-child(2) { width: 96px; } .skel i:nth-child(3) { width: 60px; } .skel i:nth-child(4) { width: 84px; }
+  @keyframes skel { from { opacity: 0.4; } }
+  @media (prefers-reduced-motion: reduce) { .skel i { animation: none; } }
+  .scroll:has(.empty) { display: flex; flex-direction: column; background: var(--surface); }
+  .scroll table { flex: none; }
+  .ctx { position: fixed; right: auto; z-index: 50; min-width: 170px; }
+  /* the message and picture sit in the middle of the space left under the header */
+  .empty { position: sticky; left: 0; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 16px; text-align: center; color: var(--text-3); font-size: 12.5px; }
+  .empty :global(svg) { margin-bottom: 10px; }
+  .empty b { font-size: 14px; font-weight: 600; color: var(--text-2); }
   table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 12.5px; }
   th {
     position: sticky; top: 0; z-index: 1;

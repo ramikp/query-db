@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Workspace sidebar: find box, objects grouped by kind (foldable), right-click menu, schema picker in the footer.
+  // Workspace sidebar: find box, objects grouped by kind (foldable), right-click menu, schema picker at the top.
   import { keys } from '../../lib/platform';
   import { RO, ws, type Obj } from '../../lib/workspace.svelte';
   import Icon from '../icons/Icon.svelte';
@@ -39,6 +39,12 @@
 <svelte:window onclick={() => (ctx = null)} onkeydown={(e) => e.key === 'Escape' && (ctx = null)} />
 
 <nav class="sb" aria-label="Database objects">
+  {#if ws.schemas.all.length}
+    <div class="schema">
+      <Switcher kind="schema" heading="Schemas in {ws.dbName}" choice={ws.schemas} onpick={(sc) => ws.switchTo('schema', sc)} />
+    </div>
+  {/if}
+
   <div class="find">
     <label class="filter">
       <Icon name="search" />
@@ -84,13 +90,6 @@
     {/each}
     {#if ws.filter && !groups.some((g) => g.items.length)}<p class="sb-empty">Nothing matches “{ws.filter}”</p>{/if}
   </div>
-
-
-  {#if ws.schemas.all.length}
-    <div class="foot">
-      <Switcher kind="schema" heading="Schemas in {ws.dbName}" choice={ws.schemas} onpick={(sc) => ws.switchTo('schema', sc)} />
-    </div>
-  {/if}
 </nav>
 
 {#if ctx}
@@ -104,9 +103,12 @@
 
 <style>
   .sb { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; } /* the list is the one scroller */
+  /* Schema picker: the first row, since it decides what the list below shows. */
+  .schema { flex: none; display: flex; border-bottom: 1px solid var(--border-soft); }
+
   /* Find + New table: one row; the field is a raised pill like the connection card, the + a solid accent circle. */
   /* Search: a flush band across the top of the panel (no inset); the list scrolls under it. */
-  .find { flex: none; display: flex; align-items: center; height: 44px; padding-right: 6px; border-bottom: 1px solid var(--border-soft); }
+  .find { flex: none; display: flex; align-items: center; height: 34px; padding-right: 6px; border-bottom: 1px solid var(--border-soft); background: var(--sunken); }
   .filter { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; color: var(--text-3); }
   .filter:focus-within { color: var(--accent); }
   .filter input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: inherit; font-size: 13px; color: var(--text); }
@@ -149,9 +151,6 @@
   mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 2px; }
 
 
-
-  /* Footer: schema picker. The inset keeps the pills off the panel's rounded corners. */
-  .foot { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 6px; border-top: 1px solid var(--border-soft); }
 
   .ctx { position: fixed; top: 0; right: auto; z-index: 50; min-width: 180px; max-width: 260px; }
   @media (prefers-reduced-motion: reduce) { .grp-toggle :global(.caret) { transition: none; } }
