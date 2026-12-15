@@ -30,18 +30,45 @@ pub(crate) async fn ai_set_key(url: String, key: String) -> R<()> {
 pub(crate) async fn ai_chat(url: String, model: String, messages: Vec<Value>) -> R<String> {
     check_url(&url)?;
     let key = password(&account(&url)).await?;
-    let _ = rustls::crypto::ring::default_provider().install_default(); // Err: already installed
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(180)) // local models can be slow
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut req = client
-        .post(format!("{}/chat/completions", url.trim_end_matches('/')))
-        .json(&json!({ "model": model, "messages": messages }));
+    let mut req = client()?.post(endpoint(&url, "chat/completions")).json(&json!({ "model": model, "messages": messages }));
     if !key.is_empty() {
         req = req.bearer_auth(key);
     }
+    let (status, body) = send(req, &url).await?;
+    reply(status.is_success(), &body).map_err(|e| format!("AI server ({status}): {e}"))
+}
+
+/// The server's model names, for the settings dropdown; it also shows that the address and key work.
+/// `key`: what's typed in the form; empty uses the one saved for this address.
+#[tauri::command]
+pub(crate) async fn ai_models(url: String, key: String) -> R<Vec<String>> {
+    check_url(&url)?;
+    let key = if key.is_empty() { password(&account(&url)).await? } else { key };
+    let mut req = client()?.get(endpoint(&url, "models"));
+    if reqwest::Url::parse(&url).is_ok_and(|u| u.host_str() == Some("api.anthropic.com")) {
+        // its model list takes Anthropic's own headers, not a bearer token
+        req = req.header("x-api-key", key).header("anthropic-version", "2023-06-01");
+    } else if !key.is_empty() {
+        req = req.bearer_auth(key);
+    }
+    let (status, body) = send(req, &url).await?;
+    models(status.is_success(), &body).map_err(|e| format!("AI server ({status}): {e}"))
+}
+
+fn endpoint(url: &str, path: &str) -> String {
+    format!("{}/{path}", url.trim_end_matches('/'))
+}
+
+fn client() -> R<reqwest::Client> {
+    let _ = rustls::crypto::ring::default_provider().install_default(); // Err: already installed
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(180)) // local models can be slow
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+async fn send(req: reqwest::RequestBuilder, url: &str) -> R<(reqwest::StatusCode, String)> {
     let res = req.send().await.map_err(|e| {
         if e.is_connect() {
             format!("Nothing answered at {url}. Start the AI server (Ollama, LM Studio…) or change the URL in Settings.")
@@ -50,8 +77,7 @@ pub(crate) async fn ai_chat(url: String, model: String, messages: Vec<Value>) ->
         }
     })?;
     let status = res.status();
-    let body = res.text().await.map_err(|e| e.to_string())?;
-    reply(status.is_success(), &body).map_err(|e| format!("AI server ({status}): {e}"))
+    Ok((status, res.text().await.map_err(|e| e.to_string())?))
 }
 
 /// The answer's text, or what the server said went wrong.
@@ -59,17 +85,33 @@ fn reply(ok: bool, body: &str) -> R<String> {
     let v: Value = serde_json::from_str(body).unwrap_or_default();
     match v["choices"][0]["message"]["content"].as_str() {
         Some(s) if ok => Ok(s.to_string()),
-        _ => Err(v["error"]["message"]
-            .as_str()
-            .or(v["error"].as_str())
-            .map(str::to_string)
-            .unwrap_or_else(|| body.chars().take(300).collect())),
+        _ => Err(failure(&v, body)),
     }
+}
+
+fn models(ok: bool, body: &str) -> R<Vec<String>> {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    match v["data"].as_array() {
+        Some(list) if ok => {
+            let mut names: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(str::to_string)).collect();
+            names.sort();
+            Ok(names)
+        }
+        _ => Err(failure(&v, body)),
+    }
+}
+
+fn failure(v: &Value, body: &str) -> String {
+    v["error"]["message"]
+        .as_str()
+        .or(v["error"].as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| body.chars().take(300).collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{check_url, reply};
+    use super::{check_url, models, reply};
 
     #[test]
     fn plain_http_only_to_this_machine() {
@@ -86,5 +128,11 @@ mod tests {
         assert_eq!(reply(false, r#"{"error":{"message":"bad key"}}"#).unwrap_err(), "bad key");
         assert_eq!(reply(false, r#"{"error":"model not found"}"#).unwrap_err(), "model not found");
         assert_eq!(reply(false, "nope").unwrap_err(), "nope");
+    }
+
+    #[test]
+    fn lists_models_sorted() {
+        assert_eq!(models(true, r#"{"data":[{"id":"b"},{"id":"a"}]}"#).unwrap(), ["a", "b"]);
+        assert_eq!(models(false, r#"{"error":{"message":"bad key"}}"#).unwrap_err(), "bad key");
     }
 }

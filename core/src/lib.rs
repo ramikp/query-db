@@ -51,7 +51,8 @@ pub fn run() {
             commands::run_query,
             commands::cancel_query,
             ai::ai_set_key,
-            ai::ai_chat
+            ai::ai_chat,
+            ai::ai_models
         ])
         .run(tauri::generate_context!())
         .expect("error while running QueryDB");
