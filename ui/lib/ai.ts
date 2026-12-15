@@ -32,14 +32,51 @@ export function systemPrompt(driver: Driver, all: string[], tables: Table[]): st
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** A reply's text as safe HTML: escaped first, then headings, bullets, `code` and **bold**. */
-export function format(text: string): string {
-  return esc(text)
-    .replace(/^#{1,6} +(.*)$/gm, '<b>$1</b>')
-    .replace(/^(\s*)[-*] +/gm, '$1• ')
-    .split(/`([^`\n]+)`/)
-    .map((s, i) => (i % 2 ? `<code>${s}</code>` : s.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')))
+// Inside one line: `code` and **bold**. The text is already escaped.
+const inline = (s: string) =>
+  s.split(/`([^`]+)`/)
+    .map((t, i) => (i % 2 ? `<code>${t}</code>` : t.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')))
     .join('');
+
+const cells = (row: string, tag: string) =>
+  `<tr>${row.replace(/^\||\|$/g, '').split('|').map((c) => `<${tag}>${inline(c.trim())}</${tag}>`).join('')}</tr>`;
+
+/**
+ * A reply's text as safe HTML: escaped first, then the markdown models usually write (headings, lists, tables,
+ * `code`, **bold**). A list item's "**Label:**" becomes its title.
+ */
+export function format(text: string): string {
+  const out: string[] = [];
+  let open = ''; // the block being filled: p, ul, ol or table
+  const block = (tag: string) => {
+    if (tag === open) return false;
+    if (open) out.push(`</${open}>`);
+    if (tag) out.push(`<${tag}>`);
+    open = tag;
+    return true;
+  };
+  for (const line of esc(text).split('\n')) {
+    const t = line.trim();
+    let m: RegExpMatchArray | null;
+    if (!t) block('');
+    else if ((m = t.match(/^#{1,6} +(.*)$/))) {
+      block('');
+      out.push(`<h4>${inline(m[1])}</h4>`);
+    } else if (/^\|.*\|$/.test(t)) {
+      const head = block('table');
+      if (!/^[|:\- ]+$/.test(t)) out.push(cells(t, head ? 'th' : 'td'));
+    } else if ((m = line.match(/^(\s*)(?:[-*•]|(\d+)\.) +(.*)$/))) {
+      const [, indent, number, rest] = m;
+      block(number ? (indent && open === 'ul' ? 'ul' : 'ol') : indent && open === 'ol' ? 'ol' : 'ul');
+      const attrs = `${indent ? ' class="sub"' : ''}${number ? ` value="${number}"` : ''}`;
+      out.push(`<li${attrs}>${inline(rest).replace(/^<b>([^<]+?):<\/b> */, '<b class="label">$1</b>')}</li>`);
+    } else {
+      if (!block('p')) out.push('<br>');
+      out.push(inline(t));
+    }
+  }
+  block('');
+  return out.join('');
 }
 
 export type Part = { code: boolean; text: string };
