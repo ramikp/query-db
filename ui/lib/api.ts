@@ -74,6 +74,10 @@ export const api = {
   /** The server's model names; an empty key uses the saved one. */
   aiModels: (url: string, key: string) => invoke<string[]>('ai_models', { url, key }),
   aiChat: (url: string, model: string, messages: { role: string; content: string }[]) => invoke<string>('ai_chat', { url, model, messages }),
+  /** Saved history and chats, encrypted on disk (see store.ts). */
+  storeAll: () => invoke<Record<string, string>>('store_all'),
+  storeSet: (key: string, value: string) => invoke<void>('store_set', { key, value }),
+  storeRemove: (key: string, prefix: boolean) => invoke<void>('store_remove', { key, prefix }),
   saveText: (path: string, text: string) => invoke<void>('save_text', { path, text }),
   saveBytes: (path: string, data: Uint8Array) => invoke<void>('save_bytes', { path, data: Array.from(data) }),
 };

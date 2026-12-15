@@ -8,6 +8,7 @@
   import { api, errMsg } from '../../lib/api';
   import { highlight } from '../../lib/sql';
   import { ws } from '../../lib/workspace.svelte';
+  import { storeError } from '../../lib/store';
   import Icon from '../icons/Icon.svelte';
   import Modal from '../shared/Modal.svelte';
 
@@ -333,6 +334,7 @@
         {@render activity(ai.steps)}
       {/if}
       {#if ai.err}<p class="bad sel-text" role="alert">{ai.err}</p>{/if}
+      {#if storeError()}<p class="bad" role="alert">{storeError()}</p>{/if}
     </div>
   {/if}
 

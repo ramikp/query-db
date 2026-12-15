@@ -4,6 +4,7 @@
   // History also lists what the app ran for you (grid edits, dialogs, new tables), labelled with the change.
   import type { Hist } from '../../lib/history.svelte';
   import { ws } from '../../lib/workspace.svelte';
+  import { storeError } from '../../lib/store';
   import { dayLabel } from '../../lib/kinds';
   import { highlight } from '../../lib/sql';
   import Icon from '../icons/Icon.svelte';
@@ -44,6 +45,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
     <Icon name="search" size={14} />
     <input bind:value={q} placeholder="Search {tab}" aria-label="Search {tab}" spellcheck="false" />
   </label>
+  {#if storeError()}<p class="unsaved" role="alert">{storeError()}</p>{/if}
   <div class="list">
     {#each days as g, i (g.day)}
       <!-- ponytail: native <details> accordion; the newest group starts open, all open while searching -->
@@ -95,6 +97,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
   .search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: inherit; font-size: 13px; color: var(--text); }
   .search input::placeholder { color: var(--text-3); }
 
+  .unsaved { margin: 0; padding: 8px 14px; font-size: 11.5px; color: var(--danger); }
   .list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 12px; }
   .day {
     position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; padding: 12px 8px 6px; background: var(--surface);
