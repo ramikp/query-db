@@ -36,7 +36,9 @@ neo4rs = "0.8"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 chrono = { version = "0.4", default-features = false }
-tokio = { version = "1", features = ["time"] }
+# saved history and chats are encrypted with it (store.rs); already in the tree for TLS
+ring = "0.17"
+tokio = { version = "1", features = ["time", "sync"] }
 
 # Windows only, already in the tree: title bar colours (window.rs)
 [target.'cfg(windows)'.dependencies]
