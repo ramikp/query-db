@@ -6,7 +6,7 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ### Added
 
-- AI assistant panel (⌘J): ask for a query in plain words, or explain, optimize and fix the current one. Works with any OpenAI-compatible server, local or cloud, with your own key. Conversations are saved per connection on your computer.
+- AI assistant panel (⌘J): ask for a query in plain words, or explain, optimize and fix the current one. Works with any OpenAI-compatible server, local or cloud, with your own key. Conversations are saved per connection on your computer. The panel can fill the workspace.
 
 ## [1.5.1] - 2026-12-10
 

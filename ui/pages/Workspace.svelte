@@ -80,6 +80,8 @@
     if (ai.open) ws.histOpen = false;
   }
   $effect(() => { if (ai.open) ws.histOpen = false; }); // "Fix with AI" opens it too
+  const chatOnly = $derived(ai.open && ai.full);
+  $effect(() => { ws.tab; ai.full = false; }); // opening or switching a tab has to show it
 
   // Toolbar shortcuts: the tooltips show them. ⇧ variants are matched first; dialogs keep their keys to themselves.
   const shortcuts: Record<string, () => void> = {
@@ -100,7 +102,10 @@
   function onkeydown(e: KeyboardEvent) {
     if (!mod(e) || e.altKey || (isMac && e.ctrlKey) || document.querySelector('dialog[open]')) return;
     const f = shortcuts[(e.shiftKey ? '⇧' : '') + e.key.toLowerCase()];
-    if (f) { e.preventDefault(); f(); }
+    if (!f) return;
+    e.preventDefault();
+    if (f !== toggleAi) ai.full = false; // the others act on what full screen hides
+    f();
   }
 </script>
 
@@ -109,7 +114,7 @@
 <div class="ws" data-tauri-drag-region>
   <header class="top" data-tauri-drag-region>
     <div class="group">
-      <button class="ghost" aria-pressed={!sideHidden} onclick={() => (sideHidden = !sideHidden)} aria-label="Sidebar" data-tip-pos="start" data-tip={keys(`${sideHidden ? 'Show' : 'Hide'} sidebar  ⌘\\`)}><Icon name="sidebar" size={16} /></button>
+      <button class="ghost" aria-pressed={!sideHidden} onclick={() => { ai.full = false; sideHidden = !sideHidden; }} aria-label="Sidebar" data-tip-pos="start" data-tip={keys(`${sideHidden ? 'Show' : 'Hide'} sidebar  ⌘\\`)}><Icon name="sidebar" size={16} /></button>
       <button class="ghost" onclick={onhome} aria-label="Home" data-tip={keys('Home  ⇧⌘H')}><Icon name="home" size={16} /></button>
       <button class="ghost" class:on={connsOpen} aria-haspopup="dialog" aria-label="Connections" data-tip={keys('Connections  ⌘P')} onclick={() => (connsOpen = true)}><Icon name="plug" size={16} /></button>
     </div>
@@ -151,9 +156,9 @@
   </header>
 
   <div class="body">
-    {#if !sideHidden}<aside class="side"><Sidebar /></aside>{/if}
+    {#if !sideHidden}<aside class="side" hidden={chatOnly}><Sidebar /></aside>{/if}
 
-    <main class="sheet">
+    <main class="sheet" hidden={chatOnly}>
       {#if ws.tabs.length}<header class="bar"><TabBar /></header>{/if}
       <div class="stage">
         {#if ws.curT}
