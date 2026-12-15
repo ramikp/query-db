@@ -32,6 +32,9 @@ mongodb = "3.10"
 csv = "1"
 parquet = { version = "60.2.0", default-features = false, features = ["snap", "flate2-zlib-rs", "zstd", "lz4", "brotli"] }
 neo4rs = "0.8"
+# the AI panel's HTTP call. ring, as the database drivers use, so no second crypto library
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 chrono = { version = "0.4", default-features = false }
 tokio = { version = "1", features = ["time"] }
 tauri-plugin-updater = "2"

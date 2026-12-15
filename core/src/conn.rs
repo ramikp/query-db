@@ -81,6 +81,24 @@ pub(crate) async fn password(id: &str) -> R<String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Stores a secret under `id`; an empty one removes it.
+pub(crate) async fn set_password(id: &str, pw: String) -> R<()> {
+    let id = id.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let e = keychain(&id)?;
+        if pw.is_empty() {
+            match e.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(err) => Err(err.to_string()),
+            }
+        } else {
+            e.set_password(&pw).map_err(|e| e.to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 pub(crate) fn find(app: &AppHandle, id: &str) -> R<Conn> {
     load(app)?.into_iter().find(|c| c.id == id).ok_or("Connection not found".into())
 }

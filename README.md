@@ -34,6 +34,7 @@ The builds aren't code-signed yet, so macOS and Windows warn on first launch. Th
 - **Changes:** add rows, columns and indexes, create tables and databases, drop with confirmation. Each shows the statement before it runs.
 - **Queries:** editor with syntax highlighting, row limit, CSV export, history and saved queries.
 - **Read-only mode:** per connection, with production clearly marked.
+- **AI assistant (optional):** ask for a query in plain words, or explain, optimize and fix one, with a local model (Ollama, LM Studio) or your own API key. It sees names and types, never table rows, and nothing runs until you run it.
 
 See the [user guide](https://ramikp.github.io/query-db/).
 

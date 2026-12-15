@@ -4140,6 +4140,8 @@ dependencies = [
  "mongodb",
  "neo4rs",
  "parquet",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",

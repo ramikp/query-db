@@ -6,6 +6,7 @@
   import { beautify, editableTable, highlight, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
   import { fmt, ws, stalePages } from '../../lib/workspace.svelte';
   import { fileName } from '../../lib/kinds';
+  import { ai, send } from '../../lib/ai.svelte';
   import Grid from '../shared/Grid.svelte';
   import Icon from '../icons/Icon.svelte';
 
@@ -263,6 +264,7 @@
     <div>
       <Icon name="alert" size={28} stroke={1.7} />
       <p class="sel-text">{q.err}</p>
+      <button class="btn fix" disabled={ai.busy} onclick={() => send('', 'fix')}><Icon name="sparkles" />Fix with AI</button>
     </div>
   </div>
 {:else if q.res}
@@ -329,4 +331,5 @@
     border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer;
   }
   .btn:hover { border-color: var(--text-3); }
+  .btn.fix { margin-top: 12px; }
 </style>
