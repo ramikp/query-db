@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { storeChats } from '../../lib/ai-chats';
   import { vault } from '../../lib/platform';
   import Icon from '../icons/Icon.svelte';
   import { api, errMsg, type Conn } from '../../lib/api';
@@ -108,6 +109,7 @@
     if (!deleteArmed) return (deleteArmed = true);
     try {
       await api.deleteConnection(conn.id);
+      storeChats(conn.id, []); // its AI conversations go with it
       ondeleted();
     } catch (e) {
       status = { text: errMsg(e), cls: 'err' };

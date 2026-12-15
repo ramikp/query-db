@@ -1,3 +1,4 @@
+mod ai;
 mod commands;
 mod conn;
 mod db;
@@ -48,7 +49,9 @@ pub fn run() {
             commands::structure,
             commands::table_data,
             commands::run_query,
-            commands::cancel_query
+            commands::cancel_query,
+            ai::ai_set_key,
+            ai::ai_chat
         ])
         .run(tauri::generate_context!())
         .expect("error while running QueryDB");

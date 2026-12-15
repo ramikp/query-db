@@ -1,5 +1,5 @@
 //! The Tauri commands the UI calls (see ui/lib/api.ts), except the window one.
-use crate::conn::{find, keychain, load, save, Conn};
+use crate::conn::{find, keychain, load, save, set_password, Conn};
 use crate::db::{files, mongo, Db, Grid, Opts};
 use crate::session::{active, open_as, reopen, session, Active, Run, Running};
 use crate::R;
@@ -24,20 +24,7 @@ pub(crate) async fn save_connection(app: AppHandle, mut conn: Conn, password: Op
         conn.id = format!("c{}", since_epoch().as_nanos());
     }
     if let Some(pw) = password {
-        let id = conn.id.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let e = keychain(&id)?;
-            if pw.is_empty() {
-                match e.delete_credential() {
-                    Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                    Err(err) => Err(err.to_string()),
-                }
-            } else {
-                e.set_password(&pw).map_err(|e| e.to_string())
-            }
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        set_password(&conn.id, pw).await?;
     }
     match all.iter_mut().find(|c| c.id == conn.id) {
         Some(c) => {
