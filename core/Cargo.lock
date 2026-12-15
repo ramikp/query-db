@@ -4141,6 +4141,7 @@ dependencies = [
  "neo4rs",
  "parquet",
  "reqwest",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

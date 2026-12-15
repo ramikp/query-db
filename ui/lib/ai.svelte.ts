@@ -52,11 +52,7 @@ export function selectChat(id: string) {
 }
 
 function persist(conn: string) {
-  try {
-    storeChats(conn, $state.snapshot(ai.lists[conn]));
-  } catch {
-    ai.err = "Couldn't save the conversation: storage is full. Delete some old ones.";
-  }
+  storeChats(conn, $state.snapshot(ai.lists[conn]));
 }
 
 export function togglePin(id: string) {

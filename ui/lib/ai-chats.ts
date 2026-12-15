@@ -1,4 +1,6 @@
-// Saved conversations, per connection, kept on this machine (localStorage) like query history.
+// Saved conversations, per connection, kept encrypted on this computer (store.ts) like query history.
+import { getItem, removeItem, removePrefix, setItem } from './store';
+
 export type Step = { label: string; detail?: string };
 // content: what's sent; show: what you see; work: how a reply was made (shown above it, never sent back)
 export type Msg = { role: 'user' | 'assistant'; content: string; show: string; work?: { ms: number; steps: Step[] } };
@@ -9,7 +11,7 @@ const key = (conn: string) => `querydb.ai.chats.${conn}`;
 
 export function loadChats(conn: string): Chat[] {
   try {
-    return JSON.parse(localStorage.getItem(key(conn)) ?? '[]');
+    return JSON.parse(getItem(key(conn)) ?? '[]');
   } catch {
     return [];
   }
@@ -21,14 +23,12 @@ export const newest = (chats: Chat[]) => [...chats].sort((a, b) => b.at - a.at);
 export const kept = (chats: Chat[]) => [...chats.filter((c) => c.pinned), ...newest(chats.filter((c) => !c.pinned)).slice(0, KEEP)];
 
 export function storeChats(conn: string, chats: Chat[]) {
-  if (chats.length) localStorage.setItem(key(conn), JSON.stringify(kept(chats)));
-  else localStorage.removeItem(key(conn));
+  if (chats.length) setItem(key(conn), JSON.stringify(kept(chats)));
+  else removeItem(key(conn));
 }
 
 /** Every connection's conversations. */
-export function clearChats() {
-  for (const k of Object.keys(localStorage)) if (k.startsWith(key(''))) localStorage.removeItem(k);
-}
+export const clearChats = () => removePrefix(key(''));
 
 export const title = (text: string) => {
   const line = text.trim().split('\n')[0];
