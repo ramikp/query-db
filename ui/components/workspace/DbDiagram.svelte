@@ -5,6 +5,7 @@
   import { api, errMsg } from '../../lib/api';
   import { allColumnsSql, columnsByTable, fksOf, foreignKeysSql, layoutAll, type Layout } from '../../lib/diagram';
   import { loadGraph } from '../../lib/graph';
+  import { duration } from '../../lib/kinds';
   import { fmt, ws } from '../../lib/workspace.svelte';
   import DiagramCanvas from './DiagramCanvas.svelte';
   import Loader, { painted } from '../shared/Loader.svelte';
@@ -37,7 +38,7 @@
         shape = layoutAll(fks, cols);
         const n = Object.keys(cols).length;
         const link = ws.graph ? 'relationship' : 'foreign key column';
-        info = `${fmt(n)} ${ws.noun}${n === 1 ? '' : 's'} · ${fmt(fks.length)} ${link}${fks.length === 1 ? '' : 's'} · ${Math.round(performance.now() - t0)} ms`;
+        info = `${fmt(n)} ${ws.noun}${n === 1 ? '' : 's'} · ${fmt(fks.length)} ${link}${fks.length === 1 ? '' : 's'} · ${duration(performance.now() - t0)}`;
         if (n) ws.keepDiagram(key, { shape, info }); // not an empty one: Neo4j's list may still be loading
       } catch (e) {
         if (!gone) ((err = errMsg(e)), (info = ''));

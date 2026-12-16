@@ -43,6 +43,7 @@ pub fn run() {
             commands::set_read_only,
             commands::server_info,
             commands::indexes,
+            commands::ddl,
             commands::list_connections,
             commands::save_connection,
             commands::delete_connection,

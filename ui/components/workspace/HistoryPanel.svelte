@@ -5,11 +5,21 @@
   import type { Hist } from '../../lib/history.svelte';
   import { ws } from '../../lib/workspace.svelte';
   import { storeError } from '../../lib/store';
-  import { dayLabel } from '../../lib/kinds';
+  import { dayLabel, duration } from '../../lib/kinds';
   import { highlight } from '../../lib/sql';
   import Icon from '../icons/Icon.svelte';
 
   const hist = $derived(ws.hist);
+
+  let copied = $state<string | null>(null); // the query just copied: its icon is a tick for a moment
+  let timer: ReturnType<typeof setTimeout>;
+  function copy(sql: string) {
+    navigator.clipboard.writeText(sql).then(() => {
+      copied = sql;
+      clearTimeout(timer);
+      timer = setTimeout(() => (copied = null), 1200);
+    }, () => {});
+  }
 
   let q = $state('');
   let tab = $state<'history' | 'saved'>('history');
@@ -55,9 +65,12 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
         {@const star = hist.isSaved(h.sql)}
         <div class="row">
           <button class="item" onclick={() => ws.reopen(h.sql)} title="Open in a query tab">
-            <span class="meta">{when(h.at)}{#if h.what} · <b class:bad={!h.ok}>{h.what}</b>{/if}{#if h.ms != null} · {h.ms} ms{/if}</span>
+            <span class="meta">{when(h.at)}{#if h.what} · <b class:bad={!h.ok}>{h.what}</b>{/if}{#if h.ms != null} · {duration(h.ms)}{/if}</span>
             <code class="mono sql">{@html highlight(h.sql)}</code>
             {#if h.what}<span class="info" class:bad={!h.ok}>{h.ok ? h.info : `Failed: ${h.info}`}</span>{/if}
+          </button>
+          <button class="star copy" aria-label="Copy query" data-tip={copied === h.sql ? 'Copied' : 'Copy'} data-tip-pos="end" onclick={() => copy(h.sql)}>
+            <Icon name={copied === h.sql ? 'check' : 'copy'} />
           </button>
           <button class="star" class:on={star} aria-pressed={star} aria-label={star ? 'Remove from saved' : 'Save query'} data-tip={star ? 'Unsave' : 'Save'} data-tip-pos="end" onclick={() => hist.toggleSave(h)}>
             <Icon name={star ? 'starSolid' : 'star'} />
@@ -113,7 +126,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
   /* One query: time and run time, then its SQL. No card: spacing separates entries; hover tints the row. */
   .row { position: relative; }
   .item {
-    display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 32px 8px 8px;
+    display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 60px 8px 8px;
     border: 0; border-radius: 8px; background: none;
     color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background 0.12s;
   }
@@ -134,6 +147,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
   .sql :global(.num) { color: var(--accent); }
   .sql :global(.com) { color: var(--text-3); }
   .star { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text-3); cursor: pointer; opacity: 0; }
+  .star.copy { right: 30px; }
   .row:hover .star, .star.on, .star:focus-visible { opacity: 1; }
   .star:hover { background: var(--hover); color: var(--text); }
   .star.on { color: #f5a524; }

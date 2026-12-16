@@ -9,6 +9,7 @@
   import { keys as keyTip, mod } from '../../lib/platform';
   import { prefs } from '../../lib/prefs.svelte';
   import { RO, ws } from '../../lib/workspace.svelte';
+  import Icon from '../icons/Icon.svelte';
   import NoRows from '../icons/NoRows.svelte';
   import EditCellDialog from '../workspace/EditCellDialog.svelte';
 
@@ -185,6 +186,18 @@
 
   // Right-click menu on a cell: copy the value or the row, edit the cell, delete the row.
   let ctx = $state<{ x: number; y: number; i: number; j: number } | null>(null);
+  // The row as a JSON object of the columns on screen: NULL is null, numbers are numbers (by the column's type where it's
+  // known, else when the text is a plain number), everything else text.
+  const PLAIN = /^-?(0|[1-9]\d*)(\.\d+)?$/;
+  function rowJson(row: Row) {
+    const out: Record<string, string | number | null> = {};
+    for (const j of shown) {
+      const v = valueOf(row, j) ?? null;
+      const typed = types[grid.columns[j]] !== undefined;
+      out[grid.columns[j]] = v !== null && (typed ? right[j] : PLAIN.test(v)) && isFinite(+v) && v.trim() !== '' ? +v : v;
+    }
+    return JSON.stringify(out, null, 2);
+  }
   const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
   function openMenu(ev: MouseEvent, i: number, j: number) {
     ev.preventDefault();
@@ -294,7 +307,7 @@
   });
 </script>
 
-<svelte:window onkeydown={(ev) => { if (ev.key === 'Escape') ctx = null; winKey(ev); }} onclick={() => (ctx = null)} />
+<svelte:window oncontextmenucapture={() => (ctx = null)} onkeydown={(ev) => { if (ev.key === 'Escape') ctx = null; winKey(ev); }} onclick={() => (ctx = null)} />
 
 <!-- focusable so Del reaches it once a row is clicked -->
 <div class="scroll" class:wait={waiting} bind:this={box} tabindex="-1" role="presentation" onkeydown={gridKey}>
@@ -395,11 +408,12 @@
   {@const row = grid.rows[c.i]}
   {#if row}
     <div class="menu ctx" role="menu" aria-label="Cell actions" style:left="{c.x}px" style:top="{c.y}px">
-      <button role="menuitem" onclick={() => copy(valueOf(row, c.j) ?? 'NULL')}>Copy value</button>
-      <button role="menuitem" onclick={() => copy(shown.map((j) => valueOf(row, j) ?? 'NULL').join('\t'))}>Copy row</button>
+      <button role="menuitem" onclick={() => copy(valueOf(row, c.j) ?? 'NULL')}><Icon name="copy" size={14} />Copy value</button>
+      <button role="menuitem" onclick={() => copy(shown.map((j) => valueOf(row, j) ?? 'NULL').join('\t'))}><Icon name="rows" size={14} />Copy row</button>
+      <button role="menuitem" onclick={() => copy(rowJson(row))}><Icon name="code" size={14} />Copy row as JSON</button>
       {#if table}
-        <button role="menuitem" disabled={ws.readOnly || busy} title={ws.readOnly ? RO : undefined} onclick={() => start(c.i, c.j)}>Edit cell</button>
-        <button role="menuitem" class="danger" disabled={ws.readOnly || busy} title={ws.readOnly ? RO : undefined} onclick={() => toggleDelete(c.i)}>{changeOf(row)?.del ? 'Undo delete' : 'Delete row'}</button>
+        <button role="menuitem" disabled={ws.readOnly || busy} title={ws.readOnly ? RO : undefined} onclick={() => start(c.i, c.j)}><Icon name="edit" size={14} />Edit cell</button>
+        <button role="menuitem" class="danger" disabled={ws.readOnly || busy} title={ws.readOnly ? RO : undefined} onclick={() => toggleDelete(c.i)}><Icon name="trash" size={14} />{changeOf(row)?.del ? 'Undo delete' : 'Delete row'}</button>
       {/if}
     </div>
   {/if}

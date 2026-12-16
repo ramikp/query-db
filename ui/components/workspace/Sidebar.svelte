@@ -36,7 +36,7 @@
   }
 </script>
 
-<svelte:window onclick={() => (ctx = null)} onkeydown={(e) => e.key === 'Escape' && (ctx = null)} />
+<svelte:window oncontextmenucapture={() => (ctx = null)} onclick={() => (ctx = null)} onkeydown={(e) => e.key === 'Escape' && (ctx = null)} />
 
 <nav class="sb" aria-label="Database objects">
   {#if ws.schemas.all.length}
@@ -96,8 +96,8 @@
   {@const o = ctx.obj}
   <div class="menu ctx" role="menu" aria-label={o.name} style:left="{ctx.x}px" style:top="{ctx.y}px">
     <div class="menu-title ellipsis">{o.name}</div>
-    <button role="menuitem" onclick={() => { ws.pick(o, true); ctx = null; }}>Open in tab</button>
-    {#if !ws.graph}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}>Drop {o.kind}…</button>{/if}
+    <button role="menuitem" onclick={() => { ws.pick(o, true); ctx = null; }}><Icon name="table" size={14} />Open in tab</button>
+    {#if !ws.graph}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}><Icon name="trash" size={14} />Drop {o.kind}…</button>{/if}
   </div>
 {/if}
 
@@ -152,6 +152,7 @@
 
 
 
+  .ctx .menu-title { padding: 4px 10px 6px; font-size: 11px; font-weight: 500; color: var(--text-3); }
   .ctx { position: fixed; top: 0; right: auto; z-index: 50; min-width: 180px; max-width: 260px; }
   @media (prefers-reduced-motion: reduce) { .grp-toggle :global(.caret) { transition: none; } }
 </style>

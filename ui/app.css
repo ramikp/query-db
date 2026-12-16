@@ -140,6 +140,10 @@ h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
 .menu button.on { color: var(--accent-text); font-weight: 500; }
 .menu button svg { flex: none; color: var(--accent); }
 .menu button.danger { color: var(--danger); }
+/* Context menus: an icon before each label */
+.menu.ctx button { justify-content: flex-start; gap: 9px; }
+.menu.ctx button svg { color: var(--text-3); }
+.menu.ctx button.danger svg { color: inherit; }
 .menu button:disabled { opacity: 0.45; cursor: default; }
 .menu button:disabled:hover { background: none; }
 @keyframes drop { from { opacity: 0; transform: translateY(-4px); } }

@@ -378,7 +378,7 @@
     border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
   }
   /* Full screen: the whole workspace, with the conversation kept to a readable column. */
-  .panel.full { flex: 1; flex-direction: row; }
+  .panel.full { flex: 1 1 0 !important; flex-direction: row; }
   .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .side { flex: 0 0 260px; min-width: 260px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border-soft); background: var(--sunken); }
   .side > div { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 12px; }

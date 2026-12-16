@@ -54,6 +54,7 @@ export const api = {
   objects: () => invoke<Grid>('objects'),
   structure: (table: string) => invoke<Grid>('structure', { table }),
   indexes: (table: string) => invoke<Grid>('indexes', { table }),
+  ddl: (table: string) => invoke<string>('ddl', { table }),
   /** The database in use and the others on the server (SQLite: none). */
   databases: () => invoke<{ current: string | null; all: string[] }>('databases'),
   useDatabase: (name: string) => invoke<void>('use_database', { name }),

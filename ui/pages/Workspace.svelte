@@ -67,6 +67,13 @@
   const address = $derived([...parts, ...conn.tags].join(', '));
 
   let sideHidden = $state(localStorage.getItem('querydb.sidebar') === 'hidden');
+  // Keep the query tabs saved as they change (ws.saveQueries reads the tabs and their text, so this re-runs on each edit).
+  $effect(() => {
+    ws.tabs.forEach((t) => t.type === 'query' && t.sql);
+    ws.tab;
+    const wait = setTimeout(() => ws.saveQueries(), 600);
+    return () => clearTimeout(wait);
+  });
   $effect(() => localStorage.setItem('querydb.sidebar', sideHidden ? 'hidden' : 'shown'));
   $effect(() => localStorage.setItem('querydb.history', ws.histOpen ? 'open' : 'closed'));
   let connsOpen = $state(false); // the Connections dialog
@@ -181,7 +188,10 @@
     {#if ws.histOpen}
       <ResizeHandle side="right" key="querydb.historyWidth" label="History width" min={240} max={560} />
       <HistoryPanel />
-    {:else if ai.open}<AiPanel />{/if}
+    {:else if ai.open}
+      {#if !ai.full}<ResizeHandle side="right" key="querydb.aiWidth" label="AI assistant width" min={320} max={720} />{/if}
+      <AiPanel />
+    {/if}
   </div>
 </div>
 

@@ -56,7 +56,7 @@
 
 <style>
   /* Sits in the 8px gap between the panel and the sheet, and takes no room of its own. */
-  .resize { flex: none; width: var(--gap); margin: 0 calc(-1 * var(--gap)); position: relative; cursor: col-resize; touch-action: none; }
+  .resize { flex: none; width: var(--gap); margin: 0 calc(-1 * var(--gap)); position: relative; cursor: ew-resize; touch-action: none; }
   .resize::after {
     content: ''; position: absolute; top: 50%; left: 50%; width: 3px; height: 36px; transform: translate(-50%, -50%);
     border-radius: 999px; background: var(--accent); opacity: 0; transition: opacity 0.15s;

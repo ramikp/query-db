@@ -1,4 +1,4 @@
-//! Query history, saved queries and AI conversations: one SQLite file in the app config dir, every value encrypted
+//! Query history, saved queries, open query tabs and AI conversations: one SQLite file in the app config dir, every value encrypted
 //! with AES-256-GCM under a key kept in the OS password store. The UI reads it all once (ui/lib/store.ts).
 // A table per kind, a row per entry, in list order. The UI still names a list by one string, such as
 // "querydb.history.<connection id>", and reads or writes it as a JSON array (see `target`).
@@ -18,7 +18,12 @@ use tokio::sync::OnceCell;
 const KEY_ID: &str = "store-key";
 
 /// Each table and the start of the UI's name for its lists.
-const TABLES: [(&str, &str); 3] = [("query_history", "querydb.history."), ("saved_queries", "querydb.saved."), ("ai_chats", "querydb.ai.chats.")];
+const TABLES: [(&str, &str); 4] = [
+    ("query_history", "querydb.history."),
+    ("saved_queries", "querydb.saved."),
+    ("ai_chats", "querydb.ai.chats."),
+    ("query_tabs", "querydb.tabs."),
+];
 
 /// The table and connection a list name stands for. The connection is empty for a bare prefix.
 fn target(name: &str) -> R<(&'static str, &str)> {

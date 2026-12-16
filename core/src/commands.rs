@@ -186,6 +186,11 @@ pub(crate) async fn indexes(state: State<'_, Active>, table: String) -> R<Grid> 
     active(&state)?.indexes(&table).await
 }
 
+#[tauri::command]
+pub(crate) async fn ddl(state: State<'_, Active>, table: String) -> R<String> {
+    active(&state)?.ddl(&table).await
+}
+
 #[derive(Serialize)]
 pub(crate) struct Page {
     grid: Grid,
