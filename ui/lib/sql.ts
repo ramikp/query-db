@@ -334,3 +334,36 @@ export function editableTable(driver: string, sql: string): string | null {
   if (t[0] === '"' || t[0] === '`') return t.slice(1, -1);
   return driver === 'postgres' ? t.toLowerCase() : t; // Postgres folds unquoted names
 }
+
+/**
+ * A file name (no extension) for exporting a query's rows: the first table it reads from plus the date and time
+ * (`orders_2026-12-15_1412`), or `fallback` (the database, say) when no table can be told. Safe for any file system.
+ */
+export function exportName(sql: string, fallback: string, now = new Date()): string {
+  const noComments = sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
+  const m = noComments.match(/\bfrom\s+((?:(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|\w+)\.)*)("[^"]+"|`[^`]+`|\[[^\]]+\]|\w+)/i);
+  const clean = (s: string) => s.replace(/^["`[]|["`\]]$/g, '').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '');
+  const base = clean(m?.[2] ?? '') || clean(fallback) || 'query';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${base}_${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}_${p(now.getHours())}${p(now.getMinutes())}`;
+}
+
+// Words that are SQL and nothing else, so typing one in lower case is safe to shout. Left out: names a column or table may
+// well have (key, index, column, default, all, add, true, false, using …) and left / right, which are functions too.
+const SHOUT = new Set(
+  ('select from where join inner outer full cross on and or not in is null as group by order having limit offset insert into values ' +
+    'update set delete create table view drop alter union distinct case when then else end asc desc like ilike between exists with returning').split(' '),
+);
+
+/**
+ * The keyword just typed, when it should become upper case: `pos` is the caret, just after the space or line break that
+ * ended the word. Returns where the word starts and its upper-case form; null for anything else (already upper case or
+ * mixed, a name after a dot, inside a string, quote or comment, not a plain keyword).
+ */
+export function shoutKeyword(src: string, pos: number): { from: number; to: number; text: string } | null {
+  const m = src.slice(0, pos - 1).match(/(^|[^\w."`$])([a-z]+)$/); // lower case only: SeLeCt or Select was typed that way on purpose
+  if (!m || !SHOUT.has(m[2]) || !/\s/.test(src[pos - 1] ?? '')) return null;
+  const before = src.slice(0, pos - 1 - m[2].length);
+  if (/'|--|\/\*|"/.test(before.replace(/'[^']*'|"[^"]*"|--[^\n]*\n|\/\*[\s\S]*?\*\//g, ''))) return null;
+  return { from: pos - 1 - m[2].length, to: pos - 1, text: m[2].toUpperCase() };
+}

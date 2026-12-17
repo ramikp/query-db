@@ -1,7 +1,9 @@
+mod ai;
 mod commands;
 mod conn;
 mod db;
 mod session;
+mod store;
 mod window;
 
 pub use conn::Conn;
@@ -18,6 +20,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(session::Active::default())
         .manage(session::Running::default())
+        .manage(store::Store::default())
         .setup(|app| {
             // The main window starts hidden and the page shows it once painted. Safety net if that never happens.
             let handle = app.handle().clone();
@@ -40,6 +43,7 @@ pub fn run() {
             commands::set_read_only,
             commands::server_info,
             commands::indexes,
+            commands::ddl,
             commands::list_connections,
             commands::save_connection,
             commands::delete_connection,
@@ -50,7 +54,13 @@ pub fn run() {
             commands::structure,
             commands::table_data,
             commands::run_query,
-            commands::cancel_query
+            commands::cancel_query,
+            ai::ai_set_key,
+            ai::ai_chat,
+            ai::ai_models,
+            store::store_all,
+            store::store_set,
+            store::store_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running QueryDB");

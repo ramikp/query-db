@@ -112,4 +112,24 @@ impl Db {
         })
         .await
     }
+
+    /// The statement that creates a table or view (a table's indexes follow it where the server can say). SQL databases only.
+    pub async fn ddl(&self, table: &str) -> Result<String, String> {
+        let t = self.literal(table);
+        let g = match self {
+            Db::Mongo(..) | Db::Neo(..) => return Err("This kind of database has no DDL.".into()),
+            Db::Pg(_) => self.query(&postgres::ddl(&t)).await?,
+            Db::Lite(_) => self.query(&sqlite::ddl(&t)).await?,
+            // the second column of SHOW CREATE TABLE (it answers for views too)
+            Db::My(_) => self.query(&format!("SHOW CREATE TABLE `{}`", table.replace('`', "``"))).await?,
+        };
+        let text = match self {
+            Db::My(_) => g.rows.into_iter().next().and_then(|r| r.into_iter().nth(1).flatten()).map(|s| format!("{s};")),
+            _ => {
+                let parts: Vec<String> = first(g).into_iter().map(|s| if s.trim_end().ends_with(';') { s } else { format!("{s};") }).collect();
+                (!parts.is_empty()).then(|| parts.join("\n\n"))
+            }
+        };
+        text.ok_or_else(|| format!("No definition found for {table}."))
+    }
 }

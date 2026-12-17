@@ -4,11 +4,22 @@
   // History also lists what the app ran for you (grid edits, dialogs, new tables), labelled with the change.
   import type { Hist } from '../../lib/history.svelte';
   import { ws } from '../../lib/workspace.svelte';
-  import { dayLabel } from '../../lib/kinds';
+  import { storeError } from '../../lib/store';
+  import { dayLabel, duration } from '../../lib/kinds';
   import { highlight } from '../../lib/sql';
   import Icon from '../icons/Icon.svelte';
 
   const hist = $derived(ws.hist);
+
+  let copied = $state<string | null>(null); // the query just copied: its icon is a tick for a moment
+  let timer: ReturnType<typeof setTimeout>;
+  function copy(sql: string) {
+    navigator.clipboard.writeText(sql).then(() => {
+      copied = sql;
+      clearTimeout(timer);
+      timer = setTimeout(() => (copied = null), 1200);
+    }, () => {});
+  }
 
   let q = $state('');
   let tab = $state<'history' | 'saved'>('history');
@@ -44,6 +55,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
     <Icon name="search" size={14} />
     <input bind:value={q} placeholder="Search {tab}" aria-label="Search {tab}" spellcheck="false" />
   </label>
+  {#if storeError()}<p class="unsaved" role="alert">{storeError()}</p>{/if}
   <div class="list">
     {#each days as g, i (g.day)}
       <!-- ponytail: native <details> accordion; the newest group starts open, all open while searching -->
@@ -53,9 +65,12 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
         {@const star = hist.isSaved(h.sql)}
         <div class="row">
           <button class="item" onclick={() => ws.reopen(h.sql)} title="Open in a query tab">
-            <span class="meta">{when(h.at)}{#if h.what} · <b class:bad={!h.ok}>{h.what}</b>{/if}{#if h.ms != null} · {h.ms} ms{/if}</span>
+            <span class="meta">{when(h.at)}{#if h.what} · <b class:bad={!h.ok}>{h.what}</b>{/if}{#if h.ms != null} · {duration(h.ms)}{/if}</span>
             <code class="mono sql">{@html highlight(h.sql)}</code>
             {#if h.what}<span class="info" class:bad={!h.ok}>{h.ok ? h.info : `Failed: ${h.info}`}</span>{/if}
+          </button>
+          <button class="star copy" aria-label="Copy query" data-tip={copied === h.sql ? 'Copied' : 'Copy'} data-tip-pos="end" onclick={() => copy(h.sql)}>
+            <Icon name={copied === h.sql ? 'check' : 'copy'} />
           </button>
           <button class="star" class:on={star} aria-pressed={star} aria-label={star ? 'Remove from saved' : 'Save query'} data-tip={star ? 'Unsave' : 'Save'} data-tip-pos="end" onclick={() => hist.toggleSave(h)}>
             <Icon name={star ? 'starSolid' : 'star'} />
@@ -75,7 +90,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
 <style>
   /* Docked panel: same shell as the sidebar (white, rounded, bordered); only its list scrolls. */
   .panel {
-    flex: 0 0 320px; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+    flex: 0 0 320px; max-width: 40%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
     border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
     animation: dock 0.18s cubic-bezier(.2, .8, .2, 1);
   }
@@ -95,6 +110,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
   .search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: inherit; font-size: 13px; color: var(--text); }
   .search input::placeholder { color: var(--text-3); }
 
+  .unsaved { margin: 0; padding: 8px 14px; font-size: 11.5px; color: var(--danger); }
   .list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 12px; }
   .day {
     position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; padding: 12px 8px 6px; background: var(--surface);
@@ -110,7 +126,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
   /* One query: time and run time, then its SQL. No card: spacing separates entries; hover tints the row. */
   .row { position: relative; }
   .item {
-    display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 32px 8px 8px;
+    display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 60px 8px 8px;
     border: 0; border-radius: 8px; background: none;
     color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background 0.12s;
   }
@@ -131,6 +147,7 @@ ${h.what ?? ''}`.toLowerCase().includes(q.toLowerCase())) continue;
   .sql :global(.num) { color: var(--accent); }
   .sql :global(.com) { color: var(--text-3); }
   .star { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text-3); cursor: pointer; opacity: 0; }
+  .star.copy { right: 30px; }
   .row:hover .star, .star.on, .star:focus-visible { opacity: 1; }
   .star:hover { background: var(--hover); color: var(--text); }
   .star.on { color: #f5a524; }

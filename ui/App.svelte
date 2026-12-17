@@ -11,6 +11,7 @@
   import ConnectionDialog from './components/connections/ConnectionDialog.svelte';
   import Workspace from './pages/Workspace.svelte';
   import { ws } from './lib/workspace.svelte';
+  import { initStore } from './lib/store';
 
   // Pages: home (Welcome: every saved connection) → workspace.
   // New connection is a two-step modal over whichever page is showing: the picker, then the details dialog.
@@ -68,6 +69,7 @@
     try {
       await repairName(id);
       const c = await track(api.openConnection(id));
+      await track(initStore()); // the workspace shows saved history and chats
       // You went elsewhere while it was connecting: stay there, and drop the connection if this click opened it.
       if (screen !== from) {
         if (!wasOpen) await api.closeConnection(id).catch(() => {});

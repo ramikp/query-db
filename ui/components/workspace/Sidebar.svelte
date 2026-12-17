@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Workspace sidebar: find box, objects grouped by kind (foldable), right-click menu, schema picker in the footer.
+  // Workspace sidebar: find box, objects grouped by kind (foldable), right-click menu, schema picker at the top.
   import { keys } from '../../lib/platform';
   import { RO, ws, type Obj } from '../../lib/workspace.svelte';
   import Icon from '../icons/Icon.svelte';
@@ -36,9 +36,15 @@
   }
 </script>
 
-<svelte:window onclick={() => (ctx = null)} onkeydown={(e) => e.key === 'Escape' && (ctx = null)} />
+<svelte:window oncontextmenucapture={() => (ctx = null)} onclick={() => (ctx = null)} onkeydown={(e) => e.key === 'Escape' && (ctx = null)} />
 
 <nav class="sb" aria-label="Database objects">
+  {#if ws.schemas.all.length}
+    <div class="schema">
+      <Switcher kind="schema" heading="Schemas in {ws.dbName}" choice={ws.schemas} onpick={(sc) => ws.switchTo('schema', sc)} />
+    </div>
+  {/if}
+
   <div class="find">
     <label class="filter">
       <Icon name="search" />
@@ -84,29 +90,25 @@
     {/each}
     {#if ws.filter && !groups.some((g) => g.items.length)}<p class="sb-empty">Nothing matches “{ws.filter}”</p>{/if}
   </div>
-
-
-  {#if ws.schemas.all.length}
-    <div class="foot">
-      <Switcher kind="schema" heading="Schemas in {ws.dbName}" choice={ws.schemas} onpick={(sc) => ws.switchTo('schema', sc)} />
-    </div>
-  {/if}
 </nav>
 
 {#if ctx}
   {@const o = ctx.obj}
   <div class="menu ctx" role="menu" aria-label={o.name} style:left="{ctx.x}px" style:top="{ctx.y}px">
     <div class="menu-title ellipsis">{o.name}</div>
-    <button role="menuitem" onclick={() => { ws.pick(o, true); ctx = null; }}>Open in tab</button>
-    {#if !ws.graph}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}>Drop {o.kind}…</button>{/if}
+    <button role="menuitem" onclick={() => { ws.pick(o, true); ctx = null; }}><Icon name="table" size={14} />Open in tab</button>
+    {#if !ws.graph}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}><Icon name="trash" size={14} />Drop {o.kind}…</button>{/if}
   </div>
 {/if}
 
 <style>
   .sb { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; } /* the list is the one scroller */
+  /* Schema picker: the first row, since it decides what the list below shows. */
+  .schema { flex: none; display: flex; border-bottom: 1px solid var(--border-soft); }
+
   /* Find + New table: one row; the field is a raised pill like the connection card, the + a solid accent circle. */
   /* Search: a flush band across the top of the panel (no inset); the list scrolls under it. */
-  .find { flex: none; display: flex; align-items: center; height: 44px; padding-right: 6px; border-bottom: 1px solid var(--border-soft); }
+  .find { flex: none; display: flex; align-items: center; height: 34px; padding-right: 6px; border-bottom: 1px solid var(--border-soft); background: var(--sunken); }
   .filter { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; color: var(--text-3); }
   .filter:focus-within { color: var(--accent); }
   .filter input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: inherit; font-size: 13px; color: var(--text); }
@@ -150,9 +152,7 @@
 
 
 
-  /* Footer: schema picker. The inset keeps the pills off the panel's rounded corners. */
-  .foot { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 6px; border-top: 1px solid var(--border-soft); }
-
+  .ctx .menu-title { padding: 4px 10px 6px; font-size: 11px; font-weight: 500; color: var(--text-3); }
   .ctx { position: fixed; top: 0; right: auto; z-index: 50; min-width: 180px; max-width: 260px; }
   @media (prefers-reduced-motion: reduce) { .grp-toggle :global(.caret) { transition: none; } }
 </style>

@@ -6,12 +6,14 @@ import { counts, summary, type Pending } from './pending';
 import { ask } from '@tauri-apps/plugin-dialog';
 import type { Layout } from './diagram';
 import { prefs } from './prefs.svelte';
+import { duration } from './kinds';
+import { getItem, removeItem, setItem } from './store';
 import { idColumn, nextColumnName, typesFor, untitledName, type TableColumn } from './sql';
 
 export const RO = 'Read-only: unlock in the header to change';
 
 export type Obj = { name: string; kind: string };
-export type View = 'data' | 'structure' | 'indexes' | 'diagram';
+export type View = 'data' | 'structure' | 'indexes' | 'ddl' | 'diagram';
 export type Choice = { current: string | null; all: string[] }; // databases or schemas: current + all
 /** One open table (or view / collection): each tab keeps its own view, loaded rows and selection. */
 export interface TableTab {
@@ -19,6 +21,7 @@ export interface TableTab {
   preview: boolean; // single-click tab: the next single click reuses it; double-click keeps it
   view: View; page: number; more: boolean; // Data view: page shown (from 0, prefs.pageSize rows each); more: a next page exists
   res: G | null; total: string | null; err: string; info: string;
+  ddl?: string; // the DDL view: the CREATE statement
   types: Record<string, string> | null; seq: number;
   pending?: Pending | null; // unsaved row changes (Data view), kept until saved or discarded
 }
@@ -41,44 +44,26 @@ export const unsaved = (t: Tab) => (t.type === 'table' || t.type === 'query' ? c
 export const tabLabel = (t: Tab, noun: string): string => (t.type === 'create' ? t.table.trim() || `New ${noun}` : t.name);
 
 export const fmt = (n: string | number | null | undefined) => (n == null || n === '' || isNaN(+n) ? (n ?? '?') : (+n).toLocaleString());
-/** "1–200 of 5,000 rows · 12 ms": the range is shown once there is more than one page. */
+/** "1–200 of 5,000 rows · 12 ms" (or 3.9 s, 1 m 5 s): the range is shown once there is more than one page. */
 const rowsInfo = (from: number, n: number, total: string | null, ms: number) => {
   const all = total ?? (from === 0 ? String(n) : null);
   const range = n && (from > 0 || (all !== null && +all > n)) ? `${fmt(from + 1)}–${fmt(from + n)} of ` : '';
-  return `${range}${all === null ? 'many' : fmt(all)} rows · ${ms} ms`;
+  return `${range}${all === null ? 'many' : fmt(all)} rows · ${duration(ms)}`;
 };
 
 export const loadTable = (t: TableTab) => ws.track(fetchTable(t));
 
-// What table tabs have already read, so going back to a view or page doesn't ask the database again.
-// Emptied by Refresh and by anything run here; the footer says when what's shown is a kept copy.
-type Kept = Pick<TableTab, 'res' | 'total' | 'more' | 'types' | 'info'>;
-const pages = new Map<string, Kept>();
-const KEEP = 50; // views / pages, oldest dropped first
-let epoch = 0; // a load that started before the pages were emptied isn't kept
-const pageKey = (t: TableTab) =>
-  JSON.stringify([ws.conn.id, ws.dbName, ws.schemas.current, t.name, t.view, ...(t.view === 'data' ? [t.page, prefs.pageSize] : [])]);
-export function stalePages() {
-  epoch++;
-  pages.clear();
-}
-function keepPage(key: string, at: number, t: TableTab) {
-  if (at !== epoch) return;
-  pages.set(key, { res: $state.snapshot(t.res), total: t.total, more: t.more, types: $state.snapshot(t.types), info: t.info });
-  if (pages.size > KEEP) pages.delete(pages.keys().next().value!);
-}
-
 async function fetchTable(t: TableTab) {
   const s = ++t.seq, name = t.name; // drops responses that arrive after a newer request for this tab
   if (t.view === 'diagram') return void (t.info = ''); // TableDiagram loads its own (seq tells it to)
-  const key = pageKey(t), at = epoch, kept = pages.get(key);
-  if (kept) {
-    Object.assign(t, structuredClone(kept), { err: '', info: [kept.info, 'cached, Refresh to reload'].filter(Boolean).join(' · ') });
-    return;
-  }
   t.info = 'Loading…';
   try {
-    if (t.view !== 'data') {
+    if (t.view === 'ddl') {
+      const text = await api.ddl(name);
+      if (s !== t.seq) return;
+      t.ddl = text;
+      t.info = '';
+    } else if (t.view !== 'data') {
       const grid = await (t.view === 'structure' ? api.structure(name) : api.indexes(name));
       if (s !== t.seq) return;
       t.res = grid;
@@ -96,7 +81,6 @@ async function fetchTable(t: TableTab) {
       t.info = rowsInfo(from, n, t.total, p.ms);
     }
     t.err = '';
-    keepPage(key, at, t);
   } catch (e) {
     if (s !== t.seq) return;
     t.err = errMsg(e);
@@ -166,7 +150,7 @@ class Workspace {
 
   forget = (id: string) => {
     this.#kept.delete(id);
-    for (const m of [this.#diagrams, pages]) for (const k of m.keys()) if (k.startsWith(`[${JSON.stringify(id)},`)) m.delete(k);
+    for (const k of this.#diagrams.keys()) if (k.startsWith(`[${JSON.stringify(id)},`)) this.#diagrams.delete(k);
   };
 
   // Diagrams already made, so going back to one doesn't read the whole database again. Thrown away on Refresh,
@@ -197,9 +181,40 @@ class Workspace {
       dbs: { current: null, all: [] }, schemas: { current: null, all: [] }, info: null, ...panels,
       readOnly: conn.tags.includes('PROD'), // the core decides; same rule until server_info says
     });
-    // first: one connection serves these in order, and the sidebar matters most
+    this.#restoreQueries(conn.id);
+    // one connection serves these in order: the schema list first (it's two tiny queries and the picker waits on it), then the sidebar
     // ponytail: a list we can't read (no rights, SQLite) just hides that switcher
-    this.#busy('Collecting database information…', [this.loadObjects(), this.loadDbs(), this.#loadSchemas().then(() => this.#restoreSchema()), this.#loadInfo()]);
+    this.#busy('Collecting database information…', [this.#loadSchemas().then(() => this.#restoreSchema()), this.loadObjects(), this.loadDbs(), this.#loadInfo()]);
+  }
+
+  // Query tabs are kept (encrypted, per connection) as you write them, and come back the next time the connection opens.
+  #queriesKey = (id: string) => `querydb.tabs.${id}`;
+
+  /** Writes the open query tabs (an empty one isn't worth keeping). Called as tabs or their text change. */
+  saveQueries() {
+    if (!this.conn) return;
+    const qs = this.tabs.filter((t): t is QueryTab => t.type === 'query' && !!t.sql.trim());
+    const key = this.#queriesKey(this.conn.id);
+    if (!qs.length) return void (getItem(key) !== null && removeItem(key));
+    const active = qs.some((t) => t.id === this.tab) ? this.tab : qs[qs.length - 1].id;
+    const value = JSON.stringify(qs.map((t) => ({ name: t.name, sql: t.sql, active: t.id === active }))); // a list, like the store's others
+    if (getItem(key) !== value) setItem(key, value);
+  }
+
+  #restoreQueries(id: string) {
+    try {
+      const saved = JSON.parse(getItem(this.#queriesKey(id)) ?? '[]') as { name: string; sql: string; active?: boolean }[];
+      if (!saved.length) return;
+      let active = 0;
+      for (const [i, q] of saved.entries()) {
+        if (q.active) active = i;
+        this.tabs.push({ id: this.#nextId++, type: 'query', name: q.name, sql: q.sql, res: null, err: '', info: '', running: false });
+        this.#queryNo = Math.max(this.#queryNo, +(q.name.match(/^Query (\d+)$/)?.[1] ?? 0));
+      }
+      this.tab = this.tabs[active].id;
+    } catch {
+      // unreadable: start with no tabs, as if nothing was saved
+    }
   }
 
   /** Shows `text` in the path bar until all of `ps` settle (unless the connection changed meanwhile). */
@@ -334,7 +349,6 @@ class Workspace {
   change = async (what: string, sql: string) => {
     const hist = this.hist; // the connection it ran on, even if you switch away meanwhile
     this.staleDiagrams();
-    stalePages();
     try {
       const p = await api.runQuery(sql, 0);
       const n = p.grid.affected;
@@ -344,7 +358,6 @@ class Workspace {
       hist.remember(sql, false, errMsg(err).split('\n')[0], undefined, what);
       throw err;
     } finally {
-      stalePages(); // again: something may have been read while it ran
     }
   };
 
@@ -420,7 +433,6 @@ class Workspace {
   /** Refresh button. A local refresh beats the progress fill's 150ms delay, so it's held for 600ms: a click you can see. */
   refresh = () => {
     this.staleDiagrams();
-    stalePages();
     this.#busy('Refreshing…', [
       this.track(new Promise((r) => setTimeout(r, 600))),
       this.loadObjects(),

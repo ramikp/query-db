@@ -34,3 +34,11 @@ pub(super) fn structure(t: &str) -> String {
          CASE WHEN pk > 0 THEN 'PRIMARY KEY' ELSE '' END AS key FROM pragma_table_info({t})"
     )
 }
+
+/// The table's or view's own CREATE statement, then its indexes'. `t`: the name as a quoted literal.
+pub(super) fn ddl(t: &str) -> String {
+    format!(
+        "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND ((name = {t} AND type IN ('table','view')) OR (tbl_name = {t} AND type IN ('index','trigger'))) \
+         ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name"
+    )
+}

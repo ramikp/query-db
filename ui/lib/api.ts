@@ -54,6 +54,7 @@ export const api = {
   objects: () => invoke<Grid>('objects'),
   structure: (table: string) => invoke<Grid>('structure', { table }),
   indexes: (table: string) => invoke<Grid>('indexes', { table }),
+  ddl: (table: string) => invoke<string>('ddl', { table }),
   /** The database in use and the others on the server (SQLite: none). */
   databases: () => invoke<{ current: string | null; all: string[] }>('databases'),
   useDatabase: (name: string) => invoke<void>('use_database', { name }),
@@ -69,6 +70,15 @@ export const api = {
   /** `limit`: rows to bring back, 0 = all; `total` is set when the result had more. */
   runQuery: (sql: string, limit: number, run?: string) => invoke<Page>('run_query', { sql, limit, run }),
   cancelQuery: (run: string) => invoke<void>('cancel_query', { run }),
+  /** The AI panel: OpenAI-compatible server at `url`. An empty key removes the stored one. */
+  aiSetKey: (url: string, key: string) => invoke<void>('ai_set_key', { url, key }),
+  /** The server's model names; an empty key uses the saved one. */
+  aiModels: (url: string, key: string) => invoke<string[]>('ai_models', { url, key }),
+  aiChat: (url: string, model: string, messages: { role: string; content: string }[]) => invoke<string>('ai_chat', { url, model, messages }),
+  /** Saved history and chats, encrypted on disk (see store.ts). */
+  storeAll: () => invoke<Record<string, string>>('store_all'),
+  storeSet: (key: string, value: string) => invoke<void>('store_set', { key, value }),
+  storeRemove: (key: string, prefix: boolean) => invoke<void>('store_remove', { key, prefix }),
   saveText: (path: string, text: string) => invoke<void>('save_text', { path, text }),
   saveBytes: (path: string, data: Uint8Array) => invoke<void>('save_bytes', { path, data: Array.from(data) }),
 };

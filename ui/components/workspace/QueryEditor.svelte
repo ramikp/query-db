@@ -3,9 +3,10 @@
   import { keys, mod } from '../../lib/platform';
   import { save as saveDialog } from '@tauri-apps/plugin-dialog';
   import { api, errMsg, toCsv } from '../../lib/api';
-  import { beautify, editableTable, highlight, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
-  import { fmt, ws, stalePages } from '../../lib/workspace.svelte';
-  import { fileName } from '../../lib/kinds';
+  import { beautify, editableTable, exportName, highlight, shoutKeyword, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
+  import { fmt, loadTable, ws } from '../../lib/workspace.svelte';
+  import { duration, fileName } from '../../lib/kinds';
+  import { ai, send } from '../../lib/ai.svelte';
   import Grid from '../shared/Grid.svelte';
   import Icon from '../icons/Icon.svelte';
 
@@ -15,6 +16,33 @@
   const mongo = $derived(ws.mongo); // MongoDB takes JSON commands, run whole
 
   let editor = $state<HTMLTextAreaElement>();
+
+  // Editor height: drag the bar under it; remembered, double-click goes back to the default.
+  const HKEY = 'querydb.editorHeight', HMIN = 80;
+  let codeH = $state(Number(localStorage.getItem(HKEY)) || 0); // 0: default (34vh)
+  let codeEl = $state<HTMLElement>();
+  let dragH: { y: number; h: number } | null = null;
+  const maxH = () => Math.max(HMIN, window.innerHeight - 260); // leave room for the status bar and results
+  const setH = (h: number) => (codeH = Math.round(Math.min(maxH(), Math.max(HMIN, h))));
+  const saveH = () => (codeH ? localStorage.setItem(HKEY, String(codeH)) : localStorage.removeItem(HKEY));
+  function startH(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragH = { y: e.clientY, h: codeEl!.offsetHeight };
+  }
+  const moveH = (e: PointerEvent) => dragH && setH(dragH.h + e.clientY - dragH.y);
+  function endH() {
+    if (dragH) saveH();
+    dragH = null;
+  }
+  function keyH(e: KeyboardEvent) {
+    const d = e.key === 'ArrowUp' ? -16 : e.key === 'ArrowDown' ? 16 : 0;
+    if (!d) return;
+    e.preventDefault();
+    setH(codeEl!.offsetHeight + d);
+    saveH();
+  }
   let caret = $state({ line: 1, col: 1, loc: 0 });
   const lines = $derived(q.sql.split('\n').length);
 
@@ -69,13 +97,13 @@
     try {
       // may change what a diagram shows (over-matching only costs one rebuild)
       if (/\b(create|alter|drop|rename|merge|delete|remove|set)\b/i.test(s)) ws.staleDiagrams();
-      stalePages(); // any query may change data, so tables are read again
-      const p = await ws.track(api.runQuery(s, limit, tab.run).finally(stalePages));
+      const p = await ws.track(api.runQuery(s, limit, tab.run));
       tab.res = p.grid;
       tab.edit = table ? { table, at: ranAt } : undefined;
       tab.err = '';
       const n = p.grid.rows.length;
-      tab.info = `${n ? (p.total ? `first ${fmt(n)} of ${fmt(p.total)} rows` : `${fmt(n)} rows`) : ws.graph ? 'No rows' : `${fmt(p.grid.affected)} rows affected`} · ${p.ms} ms`; // Neo4j reports no counts
+      if (/\b(create|alter|drop|rename|replace)\b/i.test(s)) for (const o of ws.tabs) if (o.type === 'table' && o.view !== 'data' && o.view !== 'diagram') loadTable(o); // an open structure / DDL shows what it changed
+      tab.info = `${n ? (p.total ? `first ${fmt(n)} of ${fmt(p.total)} rows` : `${fmt(n)} rows`) : ws.graph ? 'No rows' : `${fmt(p.grid.affected)} rows affected`} · ${duration(p.ms)}`; // Neo4j reports no counts
       ws.hist.remember(s.trim(), true, tab.info, p.ms);
     } catch (err) {
       tab.err = errMsg(err) + quoteHint(s, errMsg(err));
@@ -139,6 +167,20 @@
     closeSuggestions();
   }
 
+  /** select␣ becomes SELECT␣ as you type, like a real query. Not for MongoDB's JSON. */
+  function shout(ev: InputEvent) {
+    const e = editor!;
+    if (mongo || accepting || ev.isComposing || !['insertText', 'insertLineBreak'].includes(ev.inputType) || e.selectionStart !== e.selectionEnd) return;
+    const k = shoutKeyword(e.value, e.selectionStart);
+    if (!k) return;
+    const caret = e.selectionStart;
+    e.setSelectionRange(k.from, k.to);
+    accepting = true;
+    document.execCommand('insertText', false, k.text); // keeps undo
+    accepting = false;
+    e.setSelectionRange(caret, caret);
+  }
+
   function onkey(ev: KeyboardEvent) {
     if (ev.key === 'Enter' && mod(ev)) { ev.preventDefault(); closeSuggestions(); run(); return; }
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return closeSuggestions();
@@ -170,12 +212,26 @@
     }
   }
 
+  // The footer's text is "12 rows · 3.9 s": the run time sits on the left, the rows in the middle. Other messages (Stopping…,
+  // Exported …) have no time and go in the middle.
+  const split = $derived(q.info.match(/^(.*) · (\d+(?:\.\d)? (?:ms|s)|\d+ m \d+ s|\d+ h \d+ m)$/));
+  const took = $derived(split ? split[2] : '');
+  const count = $derived(split ? split[1] : q.info);
+
+  // Star the query in the tab: it's kept in History's Saved list, per connection, whether or not it was run.
+  const saved = $derived(!!q.sql.trim() && ws.hist.isSaved(q.sql.trim()));
+  function saveQuery() {
+    const sql = q.sql.trim();
+    if (!sql) return;
+    ws.hist.toggleSave(ws.hist.saved.find((x) => x.sql === sql) ?? { sql, at: 0, ok: true, info: '' });
+  }
+
   /** Saves the result on screen as CSV. */
   async function exportCsv() {
     const grid = q.res;
     if (!grid?.columns.length) return;
     try {
-      const path = await saveDialog({ title: 'Export to CSV', defaultPath: `${q.name.replace(/[^\w.-]+/g, '_')}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      const path = await saveDialog({ title: 'Export to CSV', defaultPath: `${exportName(q.sql, ws.dbName ?? ws.conn.name)}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
       if (!path) return; // cancelled
       await api.saveText(path, toCsv(grid));
       q.info = `Exported ${grid.rows.length.toLocaleString()} rows to ${fileName(path)}`;
@@ -188,7 +244,7 @@
 <svelte:window onclick={(ev) => limitWrap?.contains(ev.target as Node) || (limitOpen = false)} onkeydown={(e) => e.key === 'Escape' && (limitOpen = false)} />
 
 <!-- Editor: a transparent textarea over a highlighted copy, with line numbers; the box scrolls both. -->
-<div class="code" onscroll={closeSuggestions}>
+<div class="code" bind:this={codeEl} style:height={codeH ? `${codeH}px` : null} onscroll={closeSuggestions}>
   <div class="gutter mono" aria-hidden="true">{#each { length: lines } as _, i (i)}<div>{i + 1}</div>{/each}</div>
   <div class="stack">
     <pre class="hl mono" aria-hidden="true">{@html highlight(q.sql)}{'\n'}</pre>
@@ -203,12 +259,15 @@
       onkeydown={onkey}
       onkeyup={moveCaret}
       onclick={() => { closeSuggestions(); moveCaret(); }}
-      oninput={() => { moveCaret(); complete(); }}
+      oninput={(ev) => { shout(ev as unknown as InputEvent); moveCaret(); complete(); }}
       onblur={closeSuggestions}
       onfocus={moveCaret}
     ></textarea>
   </div>
 </div>
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (a focusable separator is a widget) -->
+<div class="vresize" role="separator" aria-orientation="horizontal" aria-label="Editor height" tabindex="0" title="Drag to resize, double-click to reset"
+  onpointerdown={startH} onpointermove={moveH} onlostpointercapture={endH} ondblclick={() => { codeH = 0; saveH(); }} onkeydown={keyH}></div>
 
 {#if ac}
   <ul class="ac" role="listbox" aria-label="Suggestions" style:left="{ac.x}px" style:top="{ac.y}px">
@@ -223,37 +282,20 @@
 
 <div class="status">
   <span class="pos mono">line {caret.line}, column {caret.col}, location {caret.loc}</span>
-  {#if !ws.graph}<button class="sbtn" disabled={!q.sql.trim()} onclick={tidy} title="Format the query, or the selection">Beautify</button>{/if}
-  {#if hasRows}
-    <div class="menu-wrap" bind:this={limitWrap}>
-      <button class="sbtn" aria-haspopup="menu" aria-expanded={limitOpen} title="Rows to bring back" onclick={() => (limitOpen = !limitOpen)}>
-        <Icon name="rows" size={13} />
-        {limitLabel(limit)}
-        <Icon name="chevron" size={12} stroke={2.2} />
-      </button>
-      {#if limitOpen}
-        <div class="menu" role="menu" aria-label="Row limit">
-          <div class="menu-title">Rows to bring back</div>
-          {#each LIMITS as n (n)}
-            <button role="menuitemradio" aria-checked={n === limit} class:on={n === limit} onclick={() => { limit = n; limitOpen = false; }}>
-              {limitLabel(n)}
-              {#if n === limit}<Icon name="check" stroke={2.4} />{/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {/if}
+  <button class="sbtn icon" class:on={saved} aria-pressed={saved} aria-label={saved ? 'Remove from saved' : 'Save query'} disabled={!q.sql.trim()}
+    data-tip={saved ? 'Saved: click to remove' : 'Save this query (see the Saved tab in History)'} data-tip-pos="end" onclick={saveQuery}>
+    <Icon name={saved ? 'starSolid' : 'star'} size={15} />
+  </button>
+  {#if !ws.graph}<button class="sbtn icon" disabled={!q.sql.trim()} onclick={tidy} aria-label="Beautify" data-tip="Beautify: format the query, or the selection" data-tip-pos="end"><Icon name="wand" size={15} /></button>{/if}
   {#if q.running && stoppable}
-    <button class="run stop" onclick={stop} title="Cancel the running query">
+    <button class="run stop" onclick={stop} data-tip="Cancel the running query" data-tip-pos="end">
       <Icon name="loader" size={13} stroke={2.4} class="spin" />
       Stop
     </button>
   {:else}
-    <button class="run" disabled={q.running} onclick={run} title="Run the statement at the cursor, or the selection">
+    <button class="run" disabled={q.running} onclick={run} data-tip={keys('Run the statement at the cursor, or the selection  ⌘↵')} data-tip-pos="end">
       <Icon name={q.running ? 'loader' : 'play'} size={q.running ? 13 : 11} stroke={2.4} class={q.running ? 'spin' : ''} />
       {q.running ? 'Running…' : 'Run Current'}
-      <kbd>{keys('⌘↵')}</kbd>
     </button>
   {/if}
 </div>
@@ -263,6 +305,7 @@
     <div>
       <Icon name="alert" size={28} stroke={1.7} />
       <p class="sel-text">{q.err}</p>
+      <button class="btn fix" disabled={ai.busy} onclick={() => send('', 'fix')}><Icon name="sparkles" />Fix with AI</button>
     </div>
   </div>
 {:else if q.res}
@@ -270,15 +313,41 @@
 {:else}
   <div class="blank">Results appear here</div>
 {/if}
-<footer>
-  <span>{q.name}{q.info ? ` · ${q.info}` : ''}</span>
-  {#if hasRows}
-    <button class="btn" title="Export results as CSV" onclick={exportCsv}><Icon name="download" />Export CSV</button>
-  {/if}
+<footer data-tips-up>
+  <span class="took" data-tip={took ? 'Execution time' : undefined} data-tip-pos="start">{#if took}<Icon name="clock" size={14} />{took}{/if}</span>
+  <span class="count">{count}</span>
+  <div class="end">
+    {#if hasRows}
+      <button class="btn" data-tip="Export results as CSV" data-tip-pos="end" onclick={exportCsv}><Icon name="download" />Export CSV</button>
+    {/if}
+    <!-- rows to bring back: a pill with the number, its menu opens upward -->
+    <div class="pager" role="group" aria-label="Rows to bring back">
+      <div class="limit menu-wrap" bind:this={limitWrap}>
+        <button class="size" aria-haspopup="menu" aria-expanded={limitOpen} aria-label="Rows to bring back: {limitLabel(limit)}" data-tip={limitOpen ? undefined : 'Rows to bring back'} data-tip-pos="end" onclick={() => (limitOpen = !limitOpen)}>
+          {limit ? limit.toLocaleString() : 'All'}
+        </button>
+        {#if limitOpen}
+          <div class="menu" role="menu" aria-label="Row limit">
+            <div class="menu-title">Rows to bring back</div>
+            {#each LIMITS as n (n)}
+              <button role="menuitemradio" aria-checked={n === limit} class:on={n === limit} onclick={() => { limit = n; limitOpen = false; }}>
+                {limitLabel(n)}
+                {#if n === limit}<Icon name="check" stroke={2.4} />{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </div>
+  </div>
 </footer>
 
 <style>
-  .code { flex: 0 0 auto; display: flex; align-items: flex-start; height: 34vh; min-height: 120px; overflow: auto; resize: vertical; background: var(--surface); }
+  .code { flex: 0 0 auto; display: flex; align-items: flex-start; height: 34vh; min-height: 80px; overflow: auto; background: var(--surface); }
+  /* Straddles the border between the editor and the status bar, taking no room of its own. No drawn handle: the cursor
+     turns into the resize arrows over it. */
+  .vresize { flex: none; position: relative; z-index: 2; height: 10px; margin: -5px 0; cursor: ns-resize; touch-action: none; }
+  .vresize:focus-visible { outline: none; }
   .gutter { position: sticky; left: 0; z-index: 1; flex: none; min-width: 44px; min-height: 100%; padding: 14px 10px 14px 0; text-align: right; background: var(--surface); color: var(--text-3); font-size: 13px; line-height: 23px; user-select: none; }
   .stack { position: relative; flex: 1; min-width: 0; min-height: 100%; }
   .hl, .stack textarea { margin: 0; padding: 14px 18px 14px 6px; font-size: 13.5px; line-height: 23px; tab-size: 2; white-space: pre; letter-spacing: 0; }
@@ -300,33 +369,54 @@
   .ac li[aria-selected='true'] { background: var(--accent-soft); color: var(--accent-text); }
   .ac small { color: var(--text-3); font-size: 10.5px; }
 
-  .status { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px 0 16px; border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); font-size: 12.5px; }
+  .status { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 14px; border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); font-size: 12px; }
   .pos { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text-3); }
   .sbtn {
-    display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px;
+    display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px;
     border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
   }
+  .sbtn.icon { justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; }
+  .sbtn.on :global(svg) { color: #f5a524; }
   .sbtn:disabled { opacity: 0.5; cursor: default; }
-  .sbtn:hover:not(:disabled), .sbtn[aria-expanded='true'] { border-color: var(--text-3); }
+  .sbtn:hover:not(:disabled) { border-color: var(--text-3); }
   .sbtn :global(svg) { color: var(--text-3); }
   .run {
-    display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px 0 13px;
+    display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 12px 0 11px;
     border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 500; cursor: pointer;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.15);
   }
   .run:hover:not(:disabled) { background: var(--accent-hover); }
   .run.stop, .run.stop:hover { background: var(--danger); }
   .run:disabled { opacity: 0.6; cursor: default; }
-  kbd { padding: 0 0 0 2px; color: inherit; opacity: 0.8; font: 500 11.5px -apple-system, system-ui, sans-serif; }
 
   .error { flex: 1; min-height: 0; display: flex; padding: 18px; overflow: auto; text-align: center; }
   .error > div { margin: auto; max-width: 560px; color: var(--danger); } /* margin, not justify-content: a long message stays scrollable */
   .error p { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
   .blank { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 13px; }
-  footer { display: flex; align-items: center; gap: 12px; height: 44px; flex: none; padding: 0 16px; border-top: 1px solid var(--border-soft); font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  footer { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; height: 44px; flex: none; padding: 0 16px; border-top: 1px solid var(--border-soft); font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .btn {
-    display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: auto; padding: 0 10px;
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
     border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer;
   }
+  .took { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+  .took :global(svg) { flex: none; color: var(--text-3); }
+  .count { min-width: 0; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--text-3); }
+  .end { justify-self: end; display: flex; align-items: center; gap: 8px; }
+  /* The same pill look as the table footer's pager, with just the number. */
+  .pager { display: flex; align-items: center; height: 28px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
+  .pager button { display: grid; place-items: center; width: 28px; height: 100%; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--text-2); cursor: pointer; }
+  .pager button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .limit { height: 100%; }
+  .pager .size {
+    width: auto; min-width: 56px; padding: 0 14px; border-radius: 999px;
+    color: var(--text); font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums;
+  }
+  .pager .size[aria-expanded='true'] { background: var(--hover); }
+  /* the menu's own rows keep the shared menu look, not the pager's round buttons */
+  .pager .menu button { display: flex; justify-content: space-between; width: 100%; height: 32px; padding: 0 10px; border-radius: 999px; color: var(--text); font-size: 13px; }
+  .pager .menu button:hover:not(:disabled) { background: var(--hover); }
+  .pager .menu button.on { color: var(--accent-text); font-weight: 500; }
+  .limit .menu { top: auto; right: -30px; bottom: calc(100% + 6px); min-width: 160px; }
   .btn:hover { border-color: var(--text-3); }
+  .btn.fix { margin-top: 12px; }
 </style>

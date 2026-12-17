@@ -6,7 +6,7 @@
   import type { Snippet } from 'svelte';
   import { errMsg } from '../../lib/api';
 
-  let { title, label, icon, children, sql, submit, alt, disabled = false, danger = false, loading = false, width = 460, run, onclose }: {
+  let { title, label, icon, children, sql, submit, alt, disabled = false, danger = false, quiet = false, loading = false, width = 460, run, onclose }: {
     title?: Snippet; // none: just the × in the corner (name the dialog with `label`)
     label?: string;
     icon?: Snippet; // shown before the title (the drop dialog's warning)
@@ -16,6 +16,7 @@
     alt?: { label: string; onclick: () => void; disabled?: boolean; tip?: string }; // a second button beside the main one (Cancel moves left)
     disabled?: boolean;
     danger?: boolean; // red main button
+    quiet?: boolean; // a plain confirmation: no ×, grey text, borderless buttons, the main one only tinted
     loading?: boolean; // the caller is fetching something (e.g. columns): shows the progress line
     width?: number;
     run?: () => Promise<void>;
@@ -48,15 +49,17 @@
   }
 </script>
 
-<dialog bind:this={dialog} {onclose} onclick={(ev) => ev.target === dialog && dialog?.close()} aria-labelledby={title ? `${id}-title` : undefined} aria-label={title ? undefined : label} style:width="min({width}px, calc(100vw - 48px))">
+<dialog class:quiet bind:this={dialog} {onclose} onclick={(ev) => ev.target === dialog && dialog?.close()} aria-labelledby={title ? `${id}-title` : undefined} aria-label={title ? undefined : label} style:width="min({width}px, calc(100vw - 48px))">
   <form {onsubmit} autocomplete="off">
     <div class="progress" class:on={busy || loading} role="progressbar" aria-label="Working" aria-hidden={!(busy || loading)}></div>
     <header class:bare={!title}>
       {#if icon}<div class="icon" class:danger aria-hidden="true">{@render icon()}</div>{/if}
       {#if title}<h2 id="{id}-title">{@render title()}</h2>{/if}
+      {#if !quiet}<!-- Cancel, Esc and a click outside close it -->
       <button type="button" class="x" onclick={() => dialog?.close()} aria-label="Close">
         <Icon name="close" stroke={2.2} />
       </button>
+      {/if}
     </header>
 
     <div class="body">
@@ -121,6 +124,12 @@
   .btn.danger:hover:not(:disabled) { filter: brightness(1.08); }
   .btn:disabled { opacity: 0.55; cursor: default; }
   .btn.apart { margin-right: auto; }
+
+  .quiet header { padding-top: 16px; }
+  .quiet .body { padding-top: 4px; color: var(--text-3); font-size: 13.5px; line-height: 1.55; }
+  .quiet .btn { border-color: transparent; background: var(--hover); padding: 0 18px; }
+  .quiet .btn:hover:not(:disabled) { filter: brightness(0.96); }
+  .quiet .btn.danger { background: color-mix(in srgb, var(--danger) 13%, transparent); color: var(--danger); }
 
   @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
   @media (prefers-reduced-motion: reduce) { dialog { animation: none; } }

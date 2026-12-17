@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ago, bytes, dayLabel, fileName, fileTitle, parseUrl, repairedName, tagColor, uptime } from './kinds';
+import { ago, bytes, duration, dayLabel, fileName, fileTitle, parseUrl, repairedName, tagColor, uptime } from './kinds';
 
 test('file names from either kind of path', () => {
   expect(fileName('C:\\Users\\me\\chinook.db')).toBe('chinook.db');
@@ -93,4 +93,12 @@ test('bytes and uptime', () => {
   expect(uptime(3 * 86400 + 4 * 3600 + 59)).toBe('3 d 4 h');
   expect(uptime(5 * 3600 + 12 * 60)).toBe('5 h 12 min');
   expect(uptime(480)).toBe('8 min');
+});
+
+test('duration reads in ms, s, m or h', () => {
+  expect(duration(850)).toBe('850 ms');
+  expect(duration(3904)).toBe('3.9 s');
+  expect(duration(12000)).toBe('12 s');
+  expect(duration(65000)).toBe('1 m 5 s');
+  expect(duration(3725000)).toBe('1 h 2 m');
 });

@@ -1,0 +1,138 @@
+//! The AI panel's calls: POST {url}/chat/completions, the OpenAI-compatible API that Ollama, LM Studio, OpenAI and
+//! others speak. The API key lives in the OS password store under "ai:<url>", so it only goes to the address it was saved for.
+use crate::conn::{password, set_password};
+use crate::R;
+use serde_json::{json, Value};
+
+fn account(url: &str) -> String {
+    format!("ai:{}", url.trim_end_matches('/'))
+}
+
+/// Plain http would send the key and schema readably, so it is only allowed to this machine.
+fn check_url(url: &str) -> R<()> {
+    let u = reqwest::Url::parse(url).map_err(|e| format!("Bad server URL: {e}"))?;
+    let local = matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if u.scheme() == "https" || (u.scheme() == "http" && local) {
+        Ok(())
+    } else {
+        Err("Use https. Plain http is only allowed for localhost.".into())
+    }
+}
+
+/// An empty `key` removes the stored one.
+#[tauri::command]
+pub(crate) async fn ai_set_key(url: String, key: String) -> R<()> {
+    check_url(&url)?;
+    set_password(&account(&url), key).await
+}
+
+#[tauri::command]
+pub(crate) async fn ai_chat(url: String, model: String, messages: Vec<Value>) -> R<String> {
+    check_url(&url)?;
+    let key = password(&account(&url)).await?;
+    let mut req = client()?.post(endpoint(&url, "chat/completions")).json(&json!({ "model": model, "messages": messages }));
+    if !key.is_empty() {
+        req = req.bearer_auth(key);
+    }
+    let (status, body) = send(req, &url).await?;
+    reply(status.is_success(), &body).map_err(|e| format!("AI server ({status}): {e}"))
+}
+
+/// The server's model names, for the settings dropdown; it also shows that the address and key work.
+/// `key`: what's typed in the form; empty uses the one saved for this address.
+#[tauri::command]
+pub(crate) async fn ai_models(url: String, key: String) -> R<Vec<String>> {
+    check_url(&url)?;
+    let key = if key.is_empty() { password(&account(&url)).await? } else { key };
+    let mut req = client()?.get(endpoint(&url, "models"));
+    if reqwest::Url::parse(&url).is_ok_and(|u| u.host_str() == Some("api.anthropic.com")) {
+        // its model list takes Anthropic's own headers, not a bearer token
+        req = req.header("x-api-key", key).header("anthropic-version", "2023-06-01");
+    } else if !key.is_empty() {
+        req = req.bearer_auth(key);
+    }
+    let (status, body) = send(req, &url).await?;
+    models(status.is_success(), &body).map_err(|e| format!("AI server ({status}): {e}"))
+}
+
+fn endpoint(url: &str, path: &str) -> String {
+    format!("{}/{path}", url.trim_end_matches('/'))
+}
+
+fn client() -> R<reqwest::Client> {
+    let _ = rustls::crypto::ring::default_provider().install_default(); // Err: already installed
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(180)) // local models can be slow
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+async fn send(req: reqwest::RequestBuilder, url: &str) -> R<(reqwest::StatusCode, String)> {
+    let res = req.send().await.map_err(|e| {
+        if e.is_connect() {
+            format!("Nothing answered at {url}. Start the AI server (Ollama, LM Studio…) or change the URL in Settings.")
+        } else {
+            format!("Couldn't reach the AI server: {e}")
+        }
+    })?;
+    let status = res.status();
+    Ok((status, res.text().await.map_err(|e| e.to_string())?))
+}
+
+/// The answer's text, or what the server said went wrong.
+fn reply(ok: bool, body: &str) -> R<String> {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    match v["choices"][0]["message"]["content"].as_str() {
+        Some(s) if ok => Ok(s.to_string()),
+        _ => Err(failure(&v, body)),
+    }
+}
+
+fn models(ok: bool, body: &str) -> R<Vec<String>> {
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    match v["data"].as_array() {
+        Some(list) if ok => {
+            let mut names: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(str::to_string)).collect();
+            names.sort();
+            Ok(names)
+        }
+        _ => Err(failure(&v, body)),
+    }
+}
+
+fn failure(v: &Value, body: &str) -> String {
+    v["error"]["message"]
+        .as_str()
+        .or(v["error"].as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| body.chars().take(300).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check_url, models, reply};
+
+    #[test]
+    fn plain_http_only_to_this_machine() {
+        assert!(check_url("http://localhost:11434/v1").is_ok());
+        assert!(check_url("https://api.openai.com/v1").is_ok());
+        assert!(check_url("http://api.openai.com/v1").is_err());
+        assert!(check_url("http://localhost.evil.com/v1").is_err());
+        assert!(check_url("file:///etc/passwd").is_err());
+    }
+
+    #[test]
+    fn reads_answers_and_errors() {
+        assert_eq!(reply(true, r#"{"choices":[{"message":{"content":"hi"}}]}"#).unwrap(), "hi");
+        assert_eq!(reply(false, r#"{"error":{"message":"bad key"}}"#).unwrap_err(), "bad key");
+        assert_eq!(reply(false, r#"{"error":"model not found"}"#).unwrap_err(), "model not found");
+        assert_eq!(reply(false, "nope").unwrap_err(), "nope");
+    }
+
+    #[test]
+    fn lists_models_sorted() {
+        assert_eq!(models(true, r#"{"data":[{"id":"b"},{"id":"a"}]}"#).unwrap(), ["a", "b"]);
+        assert_eq!(models(false, r#"{"error":{"message":"bad key"}}"#).unwrap_err(), "bad key");
+    }
+}

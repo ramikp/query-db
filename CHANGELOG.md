@@ -4,6 +4,16 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-17
+
+### Changed
+
+- Query history, saved queries and AI conversations are now saved encrypted in a local SQLite file, with the key in the system password store. Existing entries are moved over on first use.
+
+### Added
+
+- AI assistant panel (⌘J): ask for a query in plain words, or explain, optimize and fix the current one. Works with any OpenAI-compatible server, local or cloud, with your own key. Conversations are saved per connection on your computer. The panel can fill the workspace.
+
 ## [1.5.2] - 2026-12-10
 
 ### Added

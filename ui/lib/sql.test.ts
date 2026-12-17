@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { addColumnSql, beautify, createIndexSql, createTableSql, defaultChoices, deleteRowSql, idColumn, isListedType, isPlaceholderName, nextColumnName, typesFor, untitledName, dropSql, editableTable, highlight, insertRowSql, literal, quoteHint, statementAt, suggest, updateCellSql, updateRowSql } from './sql';
+import { addColumnSql, beautify, createIndexSql, createTableSql, defaultChoices, deleteRowSql, idColumn, isListedType, isPlaceholderName, nextColumnName, typesFor, untitledName, dropSql, editableTable, exportName, highlight, shoutKeyword, insertRowSql, literal, quoteHint, statementAt, suggest, updateCellSql, updateRowSql } from './sql';
 
 test('beautify', () => {
   expect(beautify('postgres', "select id, name from users where code = '2611-32' -- mine")).toBe(
@@ -176,4 +176,25 @@ test('editableTable', () => {
     'select * from public.t', 'select * from t where 1 union select * from u', 'select * from t where 1; delete from t', 'update t set a = 1',
   ]) expect(editableTable('postgres', s)).toBeNull();
   expect(editableTable('mysql', 'select "name" from t')).toBeNull(); // a string in MySQL
+});
+
+test('exportName names the file after the table and the time', () => {
+  const at = new Date(2026, 11, 15, 14, 5);
+  expect(exportName('SELECT * FROM orders WHERE id > 3', 'db', at)).toBe('orders_2026-12-15_1405');
+  expect(exportName('select a from public."My Table" t join x on 1', 'db', at)).toBe('My_Table_2026-12-15_1405');
+  expect(exportName('-- from nothing\nSELECT 1 FROM `users`', 'db', at)).toBe('users_2026-12-15_1405');
+  expect(exportName('SELECT 1', 'shop', at)).toBe('shop_2026-12-15_1405');
+  expect(exportName('SELECT 1', '', at)).toBe('query_2026-12-15_1405');
+});
+
+test('shoutKeyword upper-cases a keyword just typed', () => {
+  expect(shoutKeyword('select ', 7)).toEqual({ from: 0, to: 6, text: 'SELECT' });
+  expect(shoutKeyword('SELECT * from ', 14)).toEqual({ from: 9, to: 13, text: 'FROM' });
+  expect(shoutKeyword('select a\nfrom\n', 14)).toEqual({ from: 9, to: 13, text: 'FROM' });
+  expect(shoutKeyword('Select ', 7)).toBeNull(); // typed that way on purpose
+  expect(shoutKeyword('select u.order ', 15)).toBeNull(); // a column after a dot
+  expect(shoutKeyword("select 'a from ", 15)).toBeNull(); // inside a string
+  expect(shoutKeyword('-- pick from ', 13)).toBeNull(); // inside a comment
+  expect(shoutKeyword('select key ', 11)).toBeNull(); // could be a column
+  expect(shoutKeyword('select orders ', 14)).toBeNull();
 });

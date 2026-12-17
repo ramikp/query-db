@@ -61,3 +61,26 @@ pub(super) fn structure(t: &str) -> String {
          FROM information_schema.columns c WHERE c.table_schema = current_schema() AND c.table_name = {t} ORDER BY c.ordinal_position"
     )
 }
+
+/// A view's CREATE VIEW, or a table's CREATE TABLE (columns, constraints) followed by its other indexes. One text value.
+/// ponytail: rebuilt from the catalogs, so it reads like pg_dump's but leaves out storage options, ownership and grants.
+/// `t`: the table name as a quoted literal.
+pub(super) fn ddl(t: &str) -> String {
+    format!(
+        "SELECT CASE WHEN c.relkind IN ('v','m') THEN \
+           'CREATE ' || CASE WHEN c.relkind = 'm' THEN 'MATERIALIZED ' ELSE '' END || 'VIEW ' || quote_ident(n.nspname) || '.' || quote_ident(c.relname) || ' AS' || chr(10) || pg_get_viewdef(c.oid, true) \
+         ELSE \
+           'CREATE TABLE ' || quote_ident(n.nspname) || '.' || quote_ident(c.relname) || ' (' || chr(10) || \
+           (SELECT string_agg('  ' || quote_ident(a.attname) || ' ' || format_type(a.atttypid, a.atttypmod) \
+                || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END || COALESCE(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), ''), ',' || chr(10) ORDER BY a.attnum) \
+              FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
+              WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) || \
+           COALESCE((SELECT ',' || chr(10) || string_agg('  CONSTRAINT ' || quote_ident(k.conname) || ' ' || pg_get_constraintdef(k.oid), ',' || chr(10) ORDER BY k.contype DESC, k.conname) \
+              FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype IN ('p','u','f','c','x')), '') || chr(10) || ');' || \
+           COALESCE((SELECT chr(10) || chr(10) || string_agg(i.indexdef || ';', chr(10) ORDER BY i.indexname) FROM pg_indexes i \
+              WHERE i.schemaname = n.nspname AND i.tablename = c.relname \
+                AND i.indexname NOT IN (SELECT k.conname FROM pg_constraint k WHERE k.conrelid = c.oid)), '') \
+         END AS ddl \
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relname = {t}"
+    )
+}

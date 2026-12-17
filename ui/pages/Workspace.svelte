@@ -4,12 +4,14 @@
   // the sidebar (find + objects), the sheet (tabs, then the active pane) and, when open, the history panel.
   // The path bar says where you are: type › TLS › name › database › open tab (tags at the right end), tinted with the connection's first tag colour
   // (PROD reads red at a glance); it opens the connection details. Connection, database and new query are icons on
-  // the left; the schema is picked in the sidebar footer. The window has no title bar
+  // the left; the schema is picked at the top of the sidebar. The window has no title bar
   // (core/tauri.conf.json: titleBarStyle Overlay), so the toolbar's empty space and the gaps drag the window.
   // Its state and actions live in lib/workspace.svelte.ts (`ws`); the components in components/workspace/ read it directly.
   import { isMac, keys, mod } from '../lib/platform';
   import type { Conn } from '../lib/api';
   import { fileName, tagColor } from '../lib/kinds';
+  import { ai } from '../lib/ai.svelte';
+  import AiPanel from '../components/workspace/AiPanel.svelte';
   import { RO, tabLabel, ws } from '../lib/workspace.svelte';
   import Badge from '../components/shared/Badge.svelte';
   import ThemeToggle from '../components/shared/ThemeToggle.svelte';
@@ -24,6 +26,7 @@
   import DbDiagram from '../components/workspace/DbDiagram.svelte';
   import NewTablePane from '../components/workspace/NewTablePane.svelte';
   import QueryEditor from '../components/workspace/QueryEditor.svelte';
+  import ResizeHandle from '../components/workspace/ResizeHandle.svelte';
   import Sidebar from '../components/workspace/Sidebar.svelte';
   import TablePane from '../components/workspace/TablePane.svelte';
   import TabBar from '../components/workspace/TabBar.svelte';
@@ -64,9 +67,29 @@
   const address = $derived([...parts, ...conn.tags].join(', '));
 
   let sideHidden = $state(localStorage.getItem('querydb.sidebar') === 'hidden');
+  // Keep the query tabs saved as they change (ws.saveQueries reads the tabs and their text, so this re-runs on each edit).
+  $effect(() => {
+    ws.tabs.forEach((t) => t.type === 'query' && t.sql);
+    ws.tab;
+    const wait = setTimeout(() => ws.saveQueries(), 600);
+    return () => clearTimeout(wait);
+  });
   $effect(() => localStorage.setItem('querydb.sidebar', sideHidden ? 'hidden' : 'shown'));
   $effect(() => localStorage.setItem('querydb.history', ws.histOpen ? 'open' : 'closed'));
   let connsOpen = $state(false); // the Connections dialog
+
+  // History and AI share the right-hand side: opening one closes the other.
+  function toggleHistory() {
+    ws.histOpen = !ws.histOpen;
+    if (ws.histOpen) ai.open = false;
+  }
+  function toggleAi() {
+    ai.open = !ai.open;
+    if (ai.open) ws.histOpen = false;
+  }
+  $effect(() => { if (ai.open) ws.histOpen = false; }); // "Fix with AI" opens it too
+  const chatOnly = $derived(ai.open && ai.full);
+  $effect(() => { ws.tab; ai.full = false; }); // opening or switching a tab has to show it
 
   // Toolbar shortcuts: the tooltips show them. ⇧ variants are matched first; dialogs keep their keys to themselves.
   const shortcuts: Record<string, () => void> = {
@@ -77,7 +100,8 @@
     d: () => ws.dbs.all.length && (ws.pickingDb = true),
     i: () => (ws.showInfo = true),
     r: () => ws.refresh(),
-    y: () => (ws.histOpen = !ws.histOpen),
+    y: toggleHistory,
+    j: toggleAi,
     '⇧h': () => onhome(),
     '⇧l': () => ws.toggleLock(),
     '⇧n': () => !ws.readOnly && ws.newTable(),
@@ -86,7 +110,10 @@
   function onkeydown(e: KeyboardEvent) {
     if (!mod(e) || e.altKey || (isMac && e.ctrlKey) || document.querySelector('dialog[open]')) return;
     const f = shortcuts[(e.shiftKey ? '⇧' : '') + e.key.toLowerCase()];
-    if (f) { e.preventDefault(); f(); }
+    if (!f) return;
+    e.preventDefault();
+    if (f !== toggleAi) ai.full = false; // the others act on what full screen hides
+    f();
   }
 </script>
 
@@ -95,7 +122,7 @@
 <div class="ws" data-tauri-drag-region>
   <header class="top" data-tauri-drag-region>
     <div class="group">
-      <button class="ghost" aria-pressed={!sideHidden} onclick={() => (sideHidden = !sideHidden)} aria-label="Sidebar" data-tip-pos="start" data-tip={keys(`${sideHidden ? 'Show' : 'Hide'} sidebar  ⌘\\`)}><Icon name="sidebar" size={16} /></button>
+      <button class="ghost" aria-pressed={!sideHidden} onclick={() => { ai.full = false; sideHidden = !sideHidden; }} aria-label="Sidebar" data-tip-pos="start" data-tip={keys(`${sideHidden ? 'Show' : 'Hide'} sidebar  ⌘\\`)}><Icon name="sidebar" size={16} /></button>
       <button class="ghost" onclick={onhome} aria-label="Home" data-tip={keys('Home  ⇧⌘H')}><Icon name="home" size={16} /></button>
       <button class="ghost" class:on={connsOpen} aria-haspopup="dialog" aria-label="Connections" data-tip={keys('Connections  ⌘P')} onclick={() => (connsOpen = true)}><Icon name="plug" size={16} /></button>
     </div>
@@ -126,17 +153,23 @@
       <button class="ghost" class:on={!!ws.curD} disabled={ws.mongo} onclick={ws.openDiagram} aria-label="Database diagram" data-tip={ws.mongo ? 'No diagram: MongoDB has no foreign keys' : keys('Database diagram  ⌘E')} data-tip-pos="end"><Icon name="diagram" size={16} /></button>
       <button class="ghost" onclick={ws.refresh} aria-label="Refresh" aria-busy={ws.pending > 0} data-tip={keys('Refresh tables and data  ⌘R')} data-tip-pos="end"><Icon name="refresh" size={16} class={ws.pending > 0 ? 'spin' : ''} /></button>
       <button class="ghost" class:on={ws.histOpen} aria-expanded={ws.histOpen} aria-controls="hist-panel" aria-label="Query history" data-tip={keys('Query history  ⌘Y')} data-tip-pos="end"
-        onclick={() => (ws.histOpen = !ws.histOpen)}><Icon name="history" size={16} /></button>
+        onclick={toggleHistory}><Icon name="history" size={16} /></button>
     </div>
-    <div class="group">
+    <div class="group solo">
+      <button class="ghost" class:on={ai.open} aria-expanded={ai.open} aria-controls="ai-panel" aria-label="AI assistant" data-tip={keys('AI assistant  ⌘J')} data-tip-pos="end" onclick={toggleAi}><Icon name="sparkles" size={16} /></button>
+    </div>
+    <div class="group solo">
       <ThemeToggle compact />
     </div>
   </header>
 
   <div class="body">
-    {#if !sideHidden}<aside class="side"><Sidebar /></aside>{/if}
+    {#if !sideHidden}
+      <aside class="side" hidden={chatOnly}><Sidebar /></aside>
+      {#if !chatOnly}<ResizeHandle side="left" key="querydb.sidebarWidth" label="Sidebar width" min={200} max={480} />{/if}
+    {/if}
 
-    <main class="sheet">
+    <main class="sheet" hidden={chatOnly}>
       {#if ws.tabs.length}<header class="bar"><TabBar /></header>{/if}
       <div class="stage">
         {#if ws.curT}
@@ -152,7 +185,13 @@
         {/if}
       </div>
     </main>
-    {#if ws.histOpen}<HistoryPanel />{/if}
+    {#if ws.histOpen}
+      <ResizeHandle side="right" key="querydb.historyWidth" label="History width" min={240} max={560} />
+      <HistoryPanel />
+    {:else if ai.open}
+      {#if !ai.full}<ResizeHandle side="right" key="querydb.aiWidth" label="AI assistant width" min={320} max={720} />{/if}
+      <AiPanel />
+    {/if}
   </div>
 </div>
 
@@ -177,10 +216,12 @@
   /* Every pill in the toolbar (icon groups and the path bar) is exactly --bar tall. */
   .top { --bar: 30px; --edge: color-mix(in srgb, var(--text-3) 28%, var(--border)); } /* one border strength for all pills, so they read the same height */
   .group { flex: none; display: flex; align-items: center; gap: 1px; height: var(--bar); padding: 2px; border: 1px solid var(--edge); border-radius: 999px; background: var(--surface); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03); }
-  /* Pills: sidebar, connection | lock, database, new query | new table, diagram, refresh, history | theme. */
+  /* Pills: sidebar, connection | lock, database, new query | new table, diagram, refresh, history | AI | theme. */
   .ghost { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text-2); cursor: pointer; }
   .ghost:hover, .ghost.on { background: var(--hover); color: var(--text); }
 
+  /* A pill with one button is a circle: the button fills it inside the border. */
+  .group.solo { width: var(--bar); padding: 0; justify-content: center; }
   .ghost:disabled { opacity: 0.35; cursor: default; }
   .ghost:disabled:hover { background: none; color: var(--text-2); }
 
@@ -220,7 +261,7 @@
   .body { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: var(--gap); }
   .side {
     --panel: var(--surface); /* Sidebar's sticky headings paint this too */
-    flex: 0 0 288px; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; /* only its list scrolls */
+    flex: 0 0 240px; max-width: 40%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; /* only its list scrolls */
     border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
   }
   .sheet {
@@ -234,5 +275,6 @@
     background: linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat, var(--sunken);
   }
   .stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  @media (max-width: 1100px) { .side { flex-basis: 244px; } }
+  @media (max-width: 1100px) { .side { flex-basis: 212px; } }
+  @media (min-width: 1440px) { .side { flex-basis: 288px; } }
 </style>
