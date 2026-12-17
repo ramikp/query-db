@@ -4,6 +4,8 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-17
+
 ### Changed
 
 - Query history, saved queries and AI conversations are now saved encrypted in a local SQLite file, with the key in the system password store. Existing entries are moved over on first use.
