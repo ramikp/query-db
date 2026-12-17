@@ -53,32 +53,9 @@ const rowsInfo = (from: number, n: number, total: string | null, ms: number) => 
 
 export const loadTable = (t: TableTab) => ws.track(fetchTable(t));
 
-// What table tabs have already read, so going back to a view or page doesn't ask the database again.
-// Emptied by Refresh and by anything run here; the footer says when what's shown is a kept copy.
-type Kept = Pick<TableTab, 'res' | 'total' | 'more' | 'types' | 'info' | 'ddl'>;
-const pages = new Map<string, Kept>();
-const KEEP = 50; // views / pages, oldest dropped first
-let epoch = 0; // a load that started before the pages were emptied isn't kept
-const pageKey = (t: TableTab) =>
-  JSON.stringify([ws.conn.id, ws.dbName, ws.schemas.current, t.name, t.view, ...(t.view === 'data' ? [t.page, prefs.pageSize] : [])]);
-export function stalePages() {
-  epoch++;
-  pages.clear();
-}
-function keepPage(key: string, at: number, t: TableTab) {
-  if (at !== epoch) return;
-  pages.set(key, { res: $state.snapshot(t.res), total: t.total, more: t.more, types: $state.snapshot(t.types), info: t.info, ddl: t.ddl });
-  if (pages.size > KEEP) pages.delete(pages.keys().next().value!);
-}
-
 async function fetchTable(t: TableTab) {
   const s = ++t.seq, name = t.name; // drops responses that arrive after a newer request for this tab
   if (t.view === 'diagram') return void (t.info = ''); // TableDiagram loads its own (seq tells it to)
-  const key = pageKey(t), at = epoch, kept = pages.get(key);
-  if (kept) {
-    Object.assign(t, structuredClone(kept), { err: '', info: [kept.info, 'cached, Refresh to reload'].filter(Boolean).join(' · ') });
-    return;
-  }
   t.info = 'Loading…';
   try {
     if (t.view === 'ddl') {
@@ -104,7 +81,6 @@ async function fetchTable(t: TableTab) {
       t.info = rowsInfo(from, n, t.total, p.ms);
     }
     t.err = '';
-    keepPage(key, at, t);
   } catch (e) {
     if (s !== t.seq) return;
     t.err = errMsg(e);
@@ -174,7 +150,7 @@ class Workspace {
 
   forget = (id: string) => {
     this.#kept.delete(id);
-    for (const m of [this.#diagrams, pages]) for (const k of m.keys()) if (k.startsWith(`[${JSON.stringify(id)},`)) m.delete(k);
+    for (const k of this.#diagrams.keys()) if (k.startsWith(`[${JSON.stringify(id)},`)) this.#diagrams.delete(k);
   };
 
   // Diagrams already made, so going back to one doesn't read the whole database again. Thrown away on Refresh,
@@ -373,7 +349,6 @@ class Workspace {
   change = async (what: string, sql: string) => {
     const hist = this.hist; // the connection it ran on, even if you switch away meanwhile
     this.staleDiagrams();
-    stalePages();
     try {
       const p = await api.runQuery(sql, 0);
       const n = p.grid.affected;
@@ -383,7 +358,6 @@ class Workspace {
       hist.remember(sql, false, errMsg(err).split('\n')[0], undefined, what);
       throw err;
     } finally {
-      stalePages(); // again: something may have been read while it ran
     }
   };
 
@@ -459,7 +433,6 @@ class Workspace {
   /** Refresh button. A local refresh beats the progress fill's 150ms delay, so it's held for 600ms: a click you can see. */
   refresh = () => {
     this.staleDiagrams();
-    stalePages();
     this.#busy('Refreshing…', [
       this.track(new Promise((r) => setTimeout(r, 600))),
       this.loadObjects(),

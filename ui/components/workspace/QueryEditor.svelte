@@ -4,7 +4,7 @@
   import { save as saveDialog } from '@tauri-apps/plugin-dialog';
   import { api, errMsg, toCsv } from '../../lib/api';
   import { beautify, editableTable, exportName, highlight, shoutKeyword, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
-  import { fmt, loadTable, ws, stalePages } from '../../lib/workspace.svelte';
+  import { fmt, loadTable, ws } from '../../lib/workspace.svelte';
   import { duration, fileName } from '../../lib/kinds';
   import { ai, send } from '../../lib/ai.svelte';
   import Grid from '../shared/Grid.svelte';
@@ -97,8 +97,7 @@
     try {
       // may change what a diagram shows (over-matching only costs one rebuild)
       if (/\b(create|alter|drop|rename|merge|delete|remove|set)\b/i.test(s)) ws.staleDiagrams();
-      stalePages(); // any query may change data, so tables are read again
-      const p = await ws.track(api.runQuery(s, limit, tab.run).finally(stalePages));
+      const p = await ws.track(api.runQuery(s, limit, tab.run));
       tab.res = p.grid;
       tab.edit = table ? { table, at: ranAt } : undefined;
       tab.err = '';

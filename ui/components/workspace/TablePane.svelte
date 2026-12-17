@@ -169,7 +169,7 @@
         data-tip="{prefs.rowNumbers ? 'Hide' : 'Show'} row numbers" data-tip-pos="start" onclick={toggleRowNumbers}>#</button>
     <div class="seg views" role="group" aria-label="View">
       {#each VIEWS as [v, label, icon] (v)}
-        {#if (v !== 'indexes' || t.kind !== 'view') && (v !== 'ddl' || !(ws.mongo || ws.graph)) && (v !== 'diagram' || !(ws.mongo || t.kind === 'relationship' || t.kind === 'view'))}
+        {#if (v !== 'indexes' || t.kind !== 'view') && (v !== 'ddl' || (t.kind === 'view' && !ws.mongo && !ws.graph)) && (v !== 'diagram' || !(ws.mongo || t.kind === 'relationship' || t.kind === 'view'))}
           <button class:on={t.view === v} aria-pressed={t.view === v} aria-label={label} data-tip={label} onclick={() => setView(v)}>
             <Icon name={icon} size={15} /><span>{label}</span>
           </button>
