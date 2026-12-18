@@ -1,5 +1,5 @@
 //! What's on the server: objects, columns, indexes, databases, schemas, server info.
-use super::{duck, err, mongo, mysql, neo4j, postgres, sqlite, Db, Grid};
+use super::{duck, err, mssql, mongo, mysql, neo4j, postgres, sqlite, Db, Grid};
 
 /// The first column of every row, NULLs skipped.
 fn first(g: Grid) -> Vec<String> {
@@ -29,6 +29,7 @@ impl Db {
             Db::My(_) => mysql::OBJECTS,
             Db::Lite(_) => sqlite::OBJECTS,
             Db::Duck(_) => duck::OBJECTS,
+            Db::Mssql(_) => mssql::OBJECTS,
             Db::Sql(_, f) => f.objects(),
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Redis(_) => unreachable!(),
         })
@@ -41,6 +42,7 @@ impl Db {
             Db::Mongo(c, db) => return Ok((Some(db.clone()), c.list_database_names().await.map_err(err)?)),
             Db::Pg(_) => (postgres::CURRENT_DATABASE, postgres::DATABASES),
             Db::My(_) => (mysql::CURRENT_DATABASE, mysql::DATABASES),
+            Db::Mssql(_) => (mssql::CURRENT_DATABASE, mssql::DATABASES),
             Db::Lite(_) | Db::Duck(_) => return Ok((None, vec![])),
             Db::Neo(_, db, _) => return Ok((Some(db.clone()), vec![])), // no switching yet
             Db::Search(_) => return Ok((None, vec![])),
@@ -81,6 +83,7 @@ impl Db {
                 let [v, size, up] = k.info().await;
                 [v, size, up, None]
             }
+            Db::Mssql(_) => self.scalars(mssql::INFO).await,
             Db::Duck(_) => {
                 let [version, size] = self.scalars(duck::INFO).await;
                 [version, size, None, None]
@@ -125,6 +128,7 @@ impl Db {
             Db::My(_) => mysql::indexes(&t),
             Db::Lite(_) => sqlite::indexes(&t),
             Db::Duck(_) => duck::indexes(&t),
+            Db::Mssql(_) => mssql::indexes(&t),
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) => unreachable!(),
         })
         .await
@@ -145,6 +149,7 @@ impl Db {
             Db::My(_) => mysql::structure(&t),
             Db::Lite(_) => sqlite::structure(&t),
             Db::Duck(_) => duck::structure(&t),
+            Db::Mssql(_) => mssql::structure(&t),
             Db::Sql(_, f) => f.structure(&t),
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Redis(_) => unreachable!(),
         })
@@ -163,6 +168,7 @@ impl Db {
             Db::Pg(_) => self.query(&postgres::ddl(&t)).await?,
             Db::Lite(_) => self.query(&sqlite::ddl(&t)).await?,
             Db::Duck(_) => self.query(&duck::ddl(&t)).await?,
+            Db::Mssql(_) => self.query(&mssql::ddl(&t)).await?,
             // the second column of SHOW CREATE TABLE (it answers for views too)
             Db::My(_) => self.query(&format!("SHOW CREATE TABLE `{}`", table.replace('`', "``"))).await?,
         };

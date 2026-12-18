@@ -10,6 +10,7 @@ mod neo4j;
 pub mod opensearch;
 mod duck;
 mod httpsql;
+mod mssql;
 pub mod keyval;
 mod mysql;
 mod postgres;
@@ -35,6 +36,8 @@ pub enum Db {
     Redis(keyval::Kv),
     /// Embedded DuckDB file. See duck.rs.
     Duck(duck::Duck),
+    /// SQL Server and Azure SQL over TDS. See mssql.rs.
+    Mssql(mssql::Mssql),
 }
 
 #[derive(Serialize, Default)]
@@ -131,6 +134,7 @@ impl Db {
                 Db::Neo(graph, db, opts.read_only)
             }
             "opensearch" => Db::Search(opensearch::connect(c, pw, opts.read_only, 9200, Some("")).await?),
+            "mssql" => Db::Mssql(mssql::connect(c, pw, database, opts.read_only).await?),
             "duckdb" => Db::Duck(duck::connect(database, opts)?),
             "redis" => Db::Redis(keyval::connect(c, pw, database, opts.read_only).await?),
             "druid" | "clickhouse" | "trino" | "turso" | "d1" | "databricks" | "snowflake" => {
@@ -147,7 +151,7 @@ impl Db {
             Db::My(p) => p.close().await,
             Db::Lite(p) => p.close().await,
             Db::Mongo(c, _) => c.clone().shutdown().await,
-            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) => {} // closes when dropped
+            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) => {} // closes when dropped
         }
     }
 
@@ -164,6 +168,7 @@ impl Db {
             Db::Neo(g, db, read_only) => neo4j::command(g, db, *read_only, sql, limit).await?,
             Db::Sql(s, f) => f.run(s, sql, limit).await?,
             Db::Duck(d) => d.run(sql, limit).await?,
+            Db::Mssql(m) => m.run(sql, limit).await?,
             Db::Redis(k) => {
                 let mut g = k.command(sql).await?;
                 let n = g.rows.len();
@@ -239,6 +244,7 @@ impl Db {
         let t = self.ident(table);
         let paging = match self {
             Db::Sql(_, f) => f.page(limit, offset),
+            Db::Mssql(_) => format!("ORDER BY (SELECT NULL) OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY"),
             _ => format!("LIMIT {limit} OFFSET {offset}"),
         };
         let grid = self.query(&format!("SELECT * FROM {t} {paging}")).await?;
@@ -256,6 +262,7 @@ impl Db {
 
     pub fn ident(&self, name: &str) -> String {
         match self {
+            Db::Mssql(_) => format!("[{}]", name.replace(']', "]]")),
             Db::My(_) | Db::Sql(_, httpsql::Flavor::Databricks(..)) => format!("`{}`", name.replace('`', "``")),
             _ => format!("\"{}\"", name.replace('"', "\"\"")),
         }

@@ -38,11 +38,13 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 chrono = { version = "0.4", default-features = false }
 # saved history and chats are encrypted with it (store.rs); already in the tree for TLS
 ring = "0.17"
-tokio = { version = "1", features = ["time", "sync"] }
+tokio = { version = "1", features = ["time", "sync", "net"] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 redis = { version = "1.8.5", default-features = false, features = ["tokio-comp", "tokio-rustls-comp"] }
 duckdb = { version = "1.20001.0", features = ["bundled"] }
+tiberius = { version = "0.13.0", default-features = false, features = ["rustls", "tds73", "chrono"] }
+tokio-util = { version = "0.7.20", features = ["compat"] }
 
 # Windows only, already in the tree: title bar colours (window.rs)
 [target.'cfg(windows)'.dependencies]
