@@ -8,6 +8,7 @@ pub(crate) mod files;
 pub mod mongodb;
 mod neo4j;
 pub mod opensearch;
+mod db2;
 mod duckdb;
 mod httpsql;
 mod sqlserver;
@@ -41,6 +42,8 @@ pub enum Db {
     Mssql(sqlserver::Mssql),
     /// Oracle over OCI. See oracle.rs.
     Oracle(oracle::Ora),
+    /// IBM Db2 over ODBC. See db2.rs.
+    Db2(db2::Db2),
 }
 
 #[derive(Serialize, Default)]
@@ -137,6 +140,7 @@ impl Db {
                 Db::Neo(graph, db, opts.read_only)
             }
             "opensearch" => Db::Search(opensearch::connect(c, pw, opts.read_only, 9200, Some("")).await?),
+            "db2" => Db::Db2(db2::connect(c, pw, database, opts.read_only).await?),
             "oracle" => Db::Oracle(oracle::connect(c, pw, database, opts.read_only).await?),
             "mssql" => Db::Mssql(sqlserver::connect(c, pw, database, opts.read_only).await?),
             "duckdb" => Db::Duck(duckdb::connect(database, opts)?),
@@ -155,7 +159,7 @@ impl Db {
             Db::My(p) => p.close().await,
             Db::Lite(p) => p.close().await,
             Db::Mongo(c, _) => c.clone().shutdown().await,
-            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) | Db::Oracle(_) => {} // closes when dropped
+            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) | Db::Oracle(_) | Db::Db2(_) => {} // closes when dropped
         }
     }
 
@@ -174,6 +178,7 @@ impl Db {
             Db::Duck(d) => d.run(sql, limit).await?,
             Db::Mssql(m) => m.run(sql, limit).await?,
             Db::Oracle(o) => o.run(sql, limit).await?,
+            Db::Db2(d) => d.run(sql, limit).await?,
             Db::Redis(k) => {
                 let mut g = k.command(sql).await?;
                 let n = g.rows.len();
@@ -250,6 +255,7 @@ impl Db {
         let paging = match self {
             Db::Sql(_, f) => f.page(limit, offset),
             Db::Oracle(_) => oracle::PAGE(limit, offset),
+            Db::Db2(_) => db2::page(limit, offset),
             Db::Mssql(_) => format!("ORDER BY (SELECT NULL) OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY"),
             _ => format!("LIMIT {limit} OFFSET {offset}"),
         };
@@ -262,6 +268,7 @@ impl Db {
     pub async fn ping(&self) -> Result<(), String> {
         match self {
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Redis(_) => Ok(()), // pinged in connect
+            Db::Db2(_) => self.query("VALUES 1").await.map(|_| ()), // Db2 has no bare SELECT 1
             _ => self.query("SELECT 1").await.map(|_| ()),
         }
     }
