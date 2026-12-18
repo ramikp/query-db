@@ -1,5 +1,5 @@
 //! What's on the server: objects, columns, indexes, databases, schemas, server info.
-use super::{db2, duckdb, err, mongodb, mysql, neo4j, oracle, postgres, sqlite, sqlserver, Db, Grid};
+use super::{db2, duckdb, err, hana, mongodb, mysql, neo4j, oracle, postgres, sqlite, sqlserver, Db, Grid};
 
 /// The first column of every row, NULLs skipped.
 fn first(g: Grid) -> Vec<String> {
@@ -32,6 +32,7 @@ impl Db {
             Db::Mssql(_) => sqlserver::OBJECTS,
             Db::Oracle(_) => oracle::OBJECTS,
             Db::Db2(_) => db2::OBJECTS,
+            Db::Hana(_) => hana::OBJECTS,
             Db::Sql(_, f) => f.objects(),
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Redis(_) => unreachable!(),
         })
@@ -45,7 +46,7 @@ impl Db {
             Db::Pg(_) => (postgres::CURRENT_DATABASE, postgres::DATABASES),
             Db::My(_) => (mysql::CURRENT_DATABASE, mysql::DATABASES),
             Db::Mssql(_) => (sqlserver::CURRENT_DATABASE, sqlserver::DATABASES),
-            Db::Lite(_) | Db::Duck(_) | Db::Oracle(_) | Db::Db2(_) => return Ok((None, vec![])),
+            Db::Lite(_) | Db::Duck(_) | Db::Oracle(_) | Db::Db2(_) | Db::Hana(_) => return Ok((None, vec![])),
             Db::Neo(_, db, _) => return Ok((Some(db.clone()), vec![])), // no switching yet
             Db::Search(_) => return Ok((None, vec![])),
             Db::Redis(k) => return Ok((Some(k.db().to_string()), (0..k.database_count().await).map(|n| n.to_string()).collect())),
@@ -86,6 +87,10 @@ impl Db {
                 [v, size, up, None]
             }
             Db::Mssql(_) => self.scalars(sqlserver::INFO).await,
+            Db::Hana(_) => {
+                let [version, size, up] = self.scalars(hana::INFO).await;
+                [version, size, up, None]
+            }
             Db::Db2(_) => {
                 let [version] = self.scalars(db2::INFO).await;
                 [version, None, None, None]
@@ -141,6 +146,7 @@ impl Db {
             Db::Mssql(_) => sqlserver::indexes(&t),
             Db::Oracle(_) => oracle::indexes(&t),
             Db::Db2(_) => db2::indexes(&t),
+            Db::Hana(_) => hana::indexes(&t),
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) => unreachable!(),
         })
         .await
@@ -164,6 +170,7 @@ impl Db {
             Db::Mssql(_) => sqlserver::structure(&t),
             Db::Oracle(_) => oracle::structure(&t),
             Db::Db2(_) => db2::structure(&t),
+            Db::Hana(_) => hana::structure(&t),
             Db::Sql(_, f) => f.structure(&t),
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Redis(_) => unreachable!(),
         })
@@ -185,6 +192,7 @@ impl Db {
             Db::Mssql(_) => self.query(&sqlserver::ddl(&t)).await?,
             Db::Oracle(_) => self.query(&oracle::ddl(&t)).await?,
             Db::Db2(_) => self.query(&db2::ddl(&t)).await?,
+            Db::Hana(_) => self.query(&hana::ddl(&t)).await?,
             // the second column of SHOW CREATE TABLE (it answers for views too)
             Db::My(_) => self.query(&format!("SHOW CREATE TABLE `{}`", table.replace('`', "``"))).await?,
         };

@@ -10,6 +10,7 @@ mod neo4j;
 pub mod opensearch;
 mod db2;
 mod duckdb;
+mod hana;
 mod httpsql;
 mod sqlserver;
 mod oracle;
@@ -44,6 +45,8 @@ pub enum Db {
     Oracle(oracle::Ora),
     /// IBM Db2 over ODBC. See db2.rs.
     Db2(db2::Db2),
+    /// SAP HANA over its own protocol. See hana.rs.
+    Hana(hana::Hana),
 }
 
 #[derive(Serialize, Default)]
@@ -140,6 +143,7 @@ impl Db {
                 Db::Neo(graph, db, opts.read_only)
             }
             "opensearch" => Db::Search(opensearch::connect(c, pw, opts.read_only, 9200, Some("")).await?),
+            "hana" => Db::Hana(hana::connect(c, pw, database, opts.read_only).await?),
             "db2" => Db::Db2(db2::connect(c, pw, database, opts.read_only).await?),
             "oracle" => Db::Oracle(oracle::connect(c, pw, database, opts.read_only).await?),
             "mssql" => Db::Mssql(sqlserver::connect(c, pw, database, opts.read_only).await?),
@@ -159,7 +163,7 @@ impl Db {
             Db::My(p) => p.close().await,
             Db::Lite(p) => p.close().await,
             Db::Mongo(c, _) => c.clone().shutdown().await,
-            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) | Db::Oracle(_) | Db::Db2(_) => {} // closes when dropped
+            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) | Db::Oracle(_) | Db::Db2(_) | Db::Hana(_) => {} // closes when dropped
         }
     }
 
@@ -179,6 +183,7 @@ impl Db {
             Db::Mssql(m) => m.run(sql, limit).await?,
             Db::Oracle(o) => o.run(sql, limit).await?,
             Db::Db2(d) => d.run(sql, limit).await?,
+            Db::Hana(h) => h.run(sql, limit).await?,
             Db::Redis(k) => {
                 let mut g = k.command(sql).await?;
                 let n = g.rows.len();
@@ -269,6 +274,7 @@ impl Db {
         match self {
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Redis(_) => Ok(()), // pinged in connect
             Db::Db2(_) => self.query("VALUES 1").await.map(|_| ()), // Db2 has no bare SELECT 1
+            Db::Hana(_) => self.query("SELECT 1 FROM DUMMY").await.map(|_| ()), // HANA wants a FROM
             _ => self.query("SELECT 1").await.map(|_| ()),
         }
     }
