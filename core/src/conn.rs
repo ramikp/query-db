@@ -10,7 +10,7 @@ pub struct Conn {
     #[serde(default)]
     pub id: String,
     pub name: String,
-    pub driver: String, // postgres | mysql | sqlite | mongodb | neo4j
+    pub driver: String, // postgres | mysql | sqlite | mongodb | neo4j | opensearch
     #[serde(default)]
     pub kind: String, // what the user picked (e.g. Supabase), for display
     /// Labels like LOCAL / PROD or the user's own. Older files stored one as `"env": "LOCAL"`: read that too.
@@ -27,7 +27,7 @@ pub struct Conn {
     #[serde(default)]
     pub database: String, // file path for sqlite
     #[serde(default)]
-    pub srv: bool, // MongoDB: mongodb+srv:// (DNS seed list, e.g. Atlas). Neo4j: neo4j+s:// (TLS)
+    pub srv: bool, // MongoDB: mongodb+srv:// (DNS seed list, e.g. Atlas). Neo4j: neo4j+s:// (TLS). OpenSearch: https
     #[serde(default)]
     pub last_used: Option<u64>, // unix seconds of the last successful open, for "Recent"
 }
