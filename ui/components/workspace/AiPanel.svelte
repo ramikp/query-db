@@ -6,6 +6,7 @@
   import { newest, type Chat, type Step } from '../../lib/ai-chats';
   import { format, parts } from '../../lib/ai';
   import { api, errMsg } from '../../lib/api';
+  import { isFile } from '../../lib/kinds';
   import { highlight } from '../../lib/sql';
   import { ws } from '../../lib/workspace.svelte';
   import { storeError } from '../../lib/store';
@@ -323,7 +324,7 @@
           <span class="mark" aria-hidden="true"><Icon name="sparkles" size={20} stroke={1.7} /></span>
           <h3>Ask your database</h3>
           <p>Describe what you need in plain words and get a query back. It can also explain, speed up or fix the query in your editor.</p>
-          <span class="about">{ws.conn.kind || ws.conn.driver}{ws.dbName && ws.conn.driver !== 'sqlite' ? ` · ${ws.dbName}` : ''} · {count} {ws.noun}{count === 1 ? '' : 's'}</span>
+          <span class="about">{ws.conn.kind || ws.conn.driver}{ws.dbName && !isFile(ws.conn.driver) ? ` · ${ws.dbName}` : ''} · {count} {ws.noun}{count === 1 ? '' : 's'}</span>
           <div class="ideas">
             {#each SUGGESTIONS as s (s)}<button disabled={ai.busy} onclick={() => submit(s)}>{s}<Icon name="send" size={13} /></button>{/each}
           </div>

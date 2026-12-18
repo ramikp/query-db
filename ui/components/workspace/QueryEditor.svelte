@@ -85,14 +85,14 @@
   async function run() {
     const e = editor;
     const s = e && e.selectionStart !== e.selectionEnd ? q.sql.slice(e.selectionStart, e.selectionEnd)
-      : mongo || !e ? q.sql
+      : mongo || ws.search || ws.kv || !e ? q.sql
       : statementAt(q.sql, e.selectionStart);
     if (!s.trim() || q.running) return;
     const tab = q; // you may switch tabs while it runs
     tab.running = true;
     tab.run = crypto.randomUUID();
     tab.info = 'Running…';
-    const table = mongo || ws.graph ? null : editableTable(ws.conn!.driver, s);
+    const table = mongo || ws.browse ? null : editableTable(ws.conn!.driver, s);
     const ranAt = at;
     try {
       // may change what a diagram shows (over-matching only costs one rebuild)
@@ -103,7 +103,7 @@
       tab.err = '';
       const n = p.grid.rows.length;
       if (/\b(create|alter|drop|rename|replace)\b/i.test(s)) for (const o of ws.tabs) if (o.type === 'table' && o.view !== 'data' && o.view !== 'diagram') loadTable(o); // an open structure / DDL shows what it changed
-      tab.info = `${n ? (p.total ? `first ${fmt(n)} of ${fmt(p.total)} rows` : `${fmt(n)} rows`) : ws.graph ? 'No rows' : `${fmt(p.grid.affected)} rows affected`} · ${duration(p.ms)}`; // Neo4j reports no counts
+      tab.info = `${n ? (p.total ? `first ${fmt(n)} of ${fmt(p.total)} rows` : `${fmt(n)} rows`) : ws.browse ? 'No rows' : `${fmt(p.grid.affected)} rows affected`} · ${duration(p.ms)}`; // Neo4j reports no counts
       ws.hist.remember(s.trim(), true, tab.info, p.ms);
     } catch (err) {
       tab.err = errMsg(err) + quoteHint(s, errMsg(err));
@@ -130,7 +130,7 @@
 
   async function complete() {
     const e = editor, n = ++asked;
-    if (!e || mongo || ws.graph || accepting || e.selectionStart !== e.selectionEnd) return void (ac = null);
+    if (!e || mongo || ws.browse || accepting || e.selectionStart !== e.selectionEnd) return void (ac = null);
     const sql = e.value, pos = e.selectionStart, objs = ws.objs;
     const tables = objs.filter((o) => o.kind !== 'function').map((o) => o.name);
     const known = cache.get(objs) ?? new Map<string, Promise<string[]>>();
@@ -170,7 +170,7 @@
   /** select␣ becomes SELECT␣ as you type, like a real query. Not for MongoDB's JSON. */
   function shout(ev: InputEvent) {
     const e = editor!;
-    if (mongo || accepting || ev.isComposing || !['insertText', 'insertLineBreak'].includes(ev.inputType) || e.selectionStart !== e.selectionEnd) return;
+    if (mongo || ws.search || ws.kv || accepting || ev.isComposing || !['insertText', 'insertLineBreak'].includes(ev.inputType) || e.selectionStart !== e.selectionEnd) return;
     const k = shoutKeyword(e.value, e.selectionStart);
     if (!k) return;
     const caret = e.selectionStart;
@@ -254,8 +254,8 @@
       bind:value={q.sql}
       wrap="off"
       spellcheck="false"
-      aria-label={mongo ? 'Query (JSON)' : ws.graph ? 'Cypher' : 'SQL'}
-      placeholder={mongo ? '{ "find": "users", "filter": { "plan": "pro" }, "limit": 50 }' : ws.graph ? 'MATCH (n) RETURN n LIMIT 25' : 'SELECT * FROM …   (select text to run only that part)'}
+      aria-label={mongo ? 'Query (JSON)' : ws.graph ? 'Cypher' : ws.search ? 'Request' : ws.kv ? 'Command' : 'SQL'}
+      placeholder={mongo ? '{ "find": "users", "filter": { "plan": "pro" }, "limit": 50 }' : ws.graph ? 'MATCH (n) RETURN n LIMIT 25' : ws.kv ? 'GET mykey\nHGETALL user:1' : ws.search ? 'GET my-index/_search\n{ "query": { "match_all": {} }, "size": 50 }' : 'SELECT * FROM …   (select text to run only that part)'}
       onkeydown={onkey}
       onkeyup={moveCaret}
       onclick={() => { closeSuggestions(); moveCaret(); }}
@@ -286,7 +286,7 @@
     data-tip={saved ? 'Saved: click to remove' : 'Save this query (see the Saved tab in History)'} data-tip-pos="end" onclick={saveQuery}>
     <Icon name={saved ? 'starSolid' : 'star'} size={15} />
   </button>
-  {#if !ws.graph}<button class="sbtn icon" disabled={!q.sql.trim()} onclick={tidy} aria-label="Beautify" data-tip="Beautify: format the query, or the selection" data-tip-pos="end"><Icon name="wand" size={15} /></button>{/if}
+  {#if !ws.graph && !ws.search && !ws.kv}<button class="sbtn icon" disabled={!q.sql.trim()} onclick={tidy} aria-label="Beautify" data-tip="Beautify: format the query, or the selection" data-tip-pos="end"><Icon name="wand" size={15} /></button>{/if}
   {#if q.running && stoppable}
     <button class="run stop" onclick={stop} data-tip="Cancel the running query" data-tip-pos="end">
       <Icon name="loader" size={13} stroke={2.4} class="spin" />

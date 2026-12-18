@@ -9,7 +9,7 @@
   // Its state and actions live in lib/workspace.svelte.ts (`ws`); the components in components/workspace/ read it directly.
   import { isMac, keys, mod } from '../lib/platform';
   import type { Conn } from '../lib/api';
-  import { fileName, tagColor } from '../lib/kinds';
+  import { fileName, isFile, tagColor } from '../lib/kinds';
   import { ai } from '../lib/ai.svelte';
   import AiPanel from '../components/workspace/AiPanel.svelte';
   import { RO, tabLabel, ws } from '../lib/workspace.svelte';
@@ -45,7 +45,7 @@
   ws.open(conn); // App remounts this page for each connection
 
   const tint = $derived(conn.tags.length ? tagColor(conn.tags[0]) : 'var(--text-3)');
-  const sqlite = $derived(conn.driver === 'sqlite');
+  const sqlite = $derived(isFile(conn.driver)); // a local file
   // Path bar parts: type (with version) › TLS › name › database › the open tab. Unknown ones are left out; the tags sit at the right end.
   const here = $derived(ws.active ? tabLabel(ws.active, ws.noun) : null);
   const tls = $derived(
@@ -149,7 +149,7 @@
     </button>
 
     <div class="group">
-      <button class="ghost" disabled={ws.readOnly || ws.graph} onclick={ws.newTable} aria-label="New {ws.noun}" data-tip={ws.graph ? 'Create nodes with Cypher in a query' : ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
+      <button class="ghost" disabled={ws.readOnly || ws.browse} onclick={ws.newTable} aria-label="New {ws.noun}" data-tip={ws.browse ? (ws.graph ? 'Create nodes with Cypher in a query' : 'Create indexes with a request in a query') : ws.readOnly ? RO : keys(`New ${ws.noun}  ⇧⌘N`)} data-tip-pos="end"><Icon name="tableAdd" size={16} /></button>
       <button class="ghost" class:on={!!ws.curD} disabled={ws.mongo} onclick={ws.openDiagram} aria-label="Database diagram" data-tip={ws.mongo ? 'No diagram: MongoDB has no foreign keys' : keys('Database diagram  ⌘E')} data-tip-pos="end"><Icon name="diagram" size={16} /></button>
       <button class="ghost" onclick={ws.refresh} aria-label="Refresh" aria-busy={ws.pending > 0} data-tip={keys('Refresh tables and data  ⌘R')} data-tip-pos="end"><Icon name="refresh" size={16} class={ws.pending > 0 ? 'spin' : ''} /></button>
       <button class="ghost" class:on={ws.histOpen} aria-expanded={ws.histOpen} aria-controls="hist-panel" aria-label="Query history" data-tip={keys('Query history  ⌘Y')} data-tip-pos="end"
