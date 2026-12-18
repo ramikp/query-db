@@ -4,6 +4,13 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- DuckDB: open a `.duckdb` file (or start in memory) from the picker or "Open file", and work with it like any SQL database. DuckDB is built into the app, so the app is larger and a first build takes noticeably longer.
+- Redis and Valkey: keys are listed in the sidebar and open by type (strings, hashes, lists, sets, sorted sets, streams); the query tab takes redis-cli style commands, and read-only connections refuse commands the server flags as writes.
+- Apache Druid, ClickHouse, Trino, Turso (libSQL), Cloudflare D1, Databricks SQL and Snowflake: browse tables and run SQL over HTTP (browse and query only, no grid edits). Elasticsearch connects with the OpenSearch driver, and Amazon Redshift with the PostgreSQL one.
+- OpenSearch: browse indexes and documents, and run REST requests (`GET my-index/_search` plus a JSON body, or the SQL plugin) from the query tab. Basic auth and https are supported; read-only connections refuse writes.
+
 ## [1.6.0] - 2026-12-17
 
 ### Changed
