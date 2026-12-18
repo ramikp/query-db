@@ -59,7 +59,7 @@ impl Duck {
 }
 
 /// Splits on `;` outside quotes and comments; blank pieces are dropped.
-fn split(sql: &str) -> Vec<String> {
+pub(super) fn split(sql: &str) -> Vec<String> {
     let (mut out, mut cur) = (Vec::new(), String::new());
     let mut chars = sql.chars().peekable();
     while let Some(c) = chars.next() {

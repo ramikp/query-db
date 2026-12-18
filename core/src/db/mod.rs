@@ -5,13 +5,14 @@ use serde::Serialize;
 use sqlx::{Column, Either, Executor, Row};
 
 pub(crate) mod files;
-pub mod mongo;
+pub mod mongodb;
 mod neo4j;
 pub mod opensearch;
-mod duck;
+mod duckdb;
 mod httpsql;
-mod mssql;
-pub mod keyval;
+mod sqlserver;
+mod oracle;
+pub mod redis;
 mod mysql;
 mod postgres;
 mod schema;
@@ -24,20 +25,22 @@ pub enum Db {
     Pg(sqlx::PgPool),
     My(sqlx::MySqlPool),
     Lite(sqlx::SqlitePool),
-    /// Client plus the database being browsed. See mongo.rs.
-    Mongo(mongodb::Client, String),
+    /// Client plus the database being browsed. See mongodb.rs.
+    Mongo(::mongodb::Client, String),
     /// Driver, database, read-only. See neo4j.rs.
     Neo(neo4rs::Graph, String, bool),
     /// OpenSearch over REST. See opensearch.rs.
     Search(opensearch::Search),
     /// Druid, ClickHouse, Trino and Turso over HTTP. See httpsql.rs.
     Sql(opensearch::Search, httpsql::Flavor),
-    /// Redis and Valkey. See keyval.rs.
-    Redis(keyval::Kv),
-    /// Embedded DuckDB file. See duck.rs.
-    Duck(duck::Duck),
-    /// SQL Server and Azure SQL over TDS. See mssql.rs.
-    Mssql(mssql::Mssql),
+    /// Redis and Valkey. See redis.rs.
+    Redis(redis::Kv),
+    /// Embedded DuckDB file. See duckdb.rs.
+    Duck(duckdb::Duck),
+    /// SQL Server and Azure SQL over TDS. See sqlserver.rs.
+    Mssql(sqlserver::Mssql),
+    /// Oracle over OCI. See oracle.rs.
+    Oracle(oracle::Ora),
 }
 
 #[derive(Serialize, Default)]
@@ -126,7 +129,7 @@ impl Db {
             "mysql" => Db::My(mysql::connect(c, pw, database, opts).await?),
             "sqlite" => Db::Lite(sqlite::connect(database, opts).await?),
             "mongodb" => {
-                let (client, db) = mongo::connect(c, pw).await?;
+                let (client, db) = mongodb::connect(c, pw).await?;
                 Db::Mongo(client, db)
             }
             "neo4j" => {
@@ -134,9 +137,10 @@ impl Db {
                 Db::Neo(graph, db, opts.read_only)
             }
             "opensearch" => Db::Search(opensearch::connect(c, pw, opts.read_only, 9200, Some("")).await?),
-            "mssql" => Db::Mssql(mssql::connect(c, pw, database, opts.read_only).await?),
-            "duckdb" => Db::Duck(duck::connect(database, opts)?),
-            "redis" => Db::Redis(keyval::connect(c, pw, database, opts.read_only).await?),
+            "oracle" => Db::Oracle(oracle::connect(c, pw, database, opts.read_only).await?),
+            "mssql" => Db::Mssql(sqlserver::connect(c, pw, database, opts.read_only).await?),
+            "duckdb" => Db::Duck(duckdb::connect(database, opts)?),
+            "redis" => Db::Redis(redis::connect(c, pw, database, opts.read_only).await?),
             "druid" | "clickhouse" | "trino" | "turso" | "d1" | "databricks" | "snowflake" => {
                 let (s, f) = httpsql::connect(c, pw, database, opts.read_only).await?;
                 Db::Sql(s, f)
@@ -151,7 +155,7 @@ impl Db {
             Db::My(p) => p.close().await,
             Db::Lite(p) => p.close().await,
             Db::Mongo(c, _) => c.clone().shutdown().await,
-            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) => {} // closes when dropped
+            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) | Db::Oracle(_) => {} // closes when dropped
         }
     }
 
@@ -169,6 +173,7 @@ impl Db {
             Db::Sql(s, f) => f.run(s, sql, limit).await?,
             Db::Duck(d) => d.run(sql, limit).await?,
             Db::Mssql(m) => m.run(sql, limit).await?,
+            Db::Oracle(o) => o.run(sql, limit).await?,
             Db::Redis(k) => {
                 let mut g = k.command(sql).await?;
                 let n = g.rows.len();
@@ -183,7 +188,7 @@ impl Db {
             }
             Db::Mongo(c, db) => {
                 // ponytail: Mongo returns the whole first batch; trim it here
-                let mut g = mongo::command(c, db, sql).await?;
+                let mut g = mongodb::command(c, db, sql).await?;
                 let n = g.rows.len();
                 g.rows.truncate(limit);
                 (g, n)
@@ -235,7 +240,7 @@ impl Db {
     /// later pages keep it, so scrolling doesn't re-count the table each time.
     pub async fn page(&self, table: &str, limit: u32, offset: u32) -> Result<(Grid, Option<String>), String> {
         match self {
-            Db::Mongo(c, db) => return mongo::page(c, db, table, limit, offset).await,
+            Db::Mongo(c, db) => return mongodb::page(c, db, table, limit, offset).await,
             Db::Neo(g, db, _) => return neo4j::page(g, db, table, limit, offset).await,
             Db::Search(s) => return s.page(table, limit, offset).await,
             Db::Redis(k) => return k.page(table, limit, offset).await,
@@ -244,6 +249,7 @@ impl Db {
         let t = self.ident(table);
         let paging = match self {
             Db::Sql(_, f) => f.page(limit, offset),
+            Db::Oracle(_) => oracle::PAGE(limit, offset),
             Db::Mssql(_) => format!("ORDER BY (SELECT NULL) OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY"),
             _ => format!("LIMIT {limit} OFFSET {offset}"),
         };

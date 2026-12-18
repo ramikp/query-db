@@ -1,5 +1,5 @@
 //! What's on the server: objects, columns, indexes, databases, schemas, server info.
-use super::{duck, err, mssql, mongo, mysql, neo4j, postgres, sqlite, Db, Grid};
+use super::{duckdb, err, mongodb, mysql, neo4j, oracle, postgres, sqlite, sqlserver, Db, Grid};
 
 /// The first column of every row, NULLs skipped.
 fn first(g: Grid) -> Vec<String> {
@@ -18,7 +18,7 @@ impl Db {
     /// Columns: name, kind (table | view | function | collection)
     pub async fn objects(&self) -> Result<Grid, String> {
         match self {
-            Db::Mongo(c, db) => return mongo::objects(c, db).await,
+            Db::Mongo(c, db) => return mongodb::objects(c, db).await,
             Db::Neo(g, db, _) => return neo4j::objects(g, db).await,
             Db::Search(s) => return s.objects().await,
             Db::Redis(k) => return k.objects().await,
@@ -28,8 +28,9 @@ impl Db {
             Db::Pg(_) => postgres::OBJECTS,
             Db::My(_) => mysql::OBJECTS,
             Db::Lite(_) => sqlite::OBJECTS,
-            Db::Duck(_) => duck::OBJECTS,
-            Db::Mssql(_) => mssql::OBJECTS,
+            Db::Duck(_) => duckdb::OBJECTS,
+            Db::Mssql(_) => sqlserver::OBJECTS,
+            Db::Oracle(_) => oracle::OBJECTS,
             Db::Sql(_, f) => f.objects(),
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Redis(_) => unreachable!(),
         })
@@ -42,8 +43,8 @@ impl Db {
             Db::Mongo(c, db) => return Ok((Some(db.clone()), c.list_database_names().await.map_err(err)?)),
             Db::Pg(_) => (postgres::CURRENT_DATABASE, postgres::DATABASES),
             Db::My(_) => (mysql::CURRENT_DATABASE, mysql::DATABASES),
-            Db::Mssql(_) => (mssql::CURRENT_DATABASE, mssql::DATABASES),
-            Db::Lite(_) | Db::Duck(_) => return Ok((None, vec![])),
+            Db::Mssql(_) => (sqlserver::CURRENT_DATABASE, sqlserver::DATABASES),
+            Db::Lite(_) | Db::Duck(_) | Db::Oracle(_) => return Ok((None, vec![])),
             Db::Neo(_, db, _) => return Ok((Some(db.clone()), vec![])), // no switching yet
             Db::Search(_) => return Ok((None, vec![])),
             Db::Redis(k) => return Ok((Some(k.db().to_string()), (0..k.database_count().await).map(|n| n.to_string()).collect())),
@@ -67,7 +68,7 @@ impl Db {
                 [version, size, None, None]
             }
             Db::Mongo(c, db) => {
-                let [v, s, u] = mongo::info(c, db).await;
+                let [v, s, u] = mongodb::info(c, db).await;
                 [v, s, u, None]
             }
             Db::Neo(g, db, _) => [neo4j::version(g, db).await, None, None, None],
@@ -83,9 +84,13 @@ impl Db {
                 let [v, size, up] = k.info().await;
                 [v, size, up, None]
             }
-            Db::Mssql(_) => self.scalars(mssql::INFO).await,
+            Db::Mssql(_) => self.scalars(sqlserver::INFO).await,
+            Db::Oracle(_) => {
+                let [version, size, up] = self.scalars(oracle::INFO).await;
+                [version, size, up, None]
+            }
             Db::Duck(_) => {
-                let [version, size] = self.scalars(duck::INFO).await;
+                let [version, size] = self.scalars(duckdb::INFO).await;
                 [version, size, None, None]
             }
         }
@@ -111,7 +116,7 @@ impl Db {
     /// Columns: name, columns, unique (YES / NO)
     pub async fn indexes(&self, table: &str) -> Result<Grid, String> {
         match self {
-            Db::Mongo(c, db) => return mongo::indexes(c, db, table).await,
+            Db::Mongo(c, db) => return mongodb::indexes(c, db, table).await,
             Db::Neo(g, db, _) => return neo4j::indexes(g, db, table).await,
             Db::Search(_) | Db::Redis(_) => return Ok(Grid { columns: vec!["name".into(), "columns".into(), "unique".into()], ..Grid::default() }),
             Db::Sql(_, f) => {
@@ -127,8 +132,9 @@ impl Db {
             Db::Pg(_) => postgres::indexes(&t),
             Db::My(_) => mysql::indexes(&t),
             Db::Lite(_) => sqlite::indexes(&t),
-            Db::Duck(_) => duck::indexes(&t),
-            Db::Mssql(_) => mssql::indexes(&t),
+            Db::Duck(_) => duckdb::indexes(&t),
+            Db::Mssql(_) => sqlserver::indexes(&t),
+            Db::Oracle(_) => oracle::indexes(&t),
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) => unreachable!(),
         })
         .await
@@ -137,7 +143,7 @@ impl Db {
     /// Columns: name, type, nullable, default, key
     pub async fn structure(&self, table: &str) -> Result<Grid, String> {
         match self {
-            Db::Mongo(c, db) => return mongo::structure(c, db, table).await,
+            Db::Mongo(c, db) => return mongodb::structure(c, db, table).await,
             Db::Neo(g, db, _) => return neo4j::structure(g, db, table).await,
             Db::Search(s) => return s.structure(table).await,
             Db::Redis(k) => return k.structure(table).await,
@@ -148,8 +154,9 @@ impl Db {
             Db::Pg(_) => postgres::structure(&t),
             Db::My(_) => mysql::structure(&t),
             Db::Lite(_) => sqlite::structure(&t),
-            Db::Duck(_) => duck::structure(&t),
-            Db::Mssql(_) => mssql::structure(&t),
+            Db::Duck(_) => duckdb::structure(&t),
+            Db::Mssql(_) => sqlserver::structure(&t),
+            Db::Oracle(_) => oracle::structure(&t),
             Db::Sql(_, f) => f.structure(&t),
             Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Redis(_) => unreachable!(),
         })
@@ -167,8 +174,9 @@ impl Db {
             },
             Db::Pg(_) => self.query(&postgres::ddl(&t)).await?,
             Db::Lite(_) => self.query(&sqlite::ddl(&t)).await?,
-            Db::Duck(_) => self.query(&duck::ddl(&t)).await?,
-            Db::Mssql(_) => self.query(&mssql::ddl(&t)).await?,
+            Db::Duck(_) => self.query(&duckdb::ddl(&t)).await?,
+            Db::Mssql(_) => self.query(&sqlserver::ddl(&t)).await?,
+            Db::Oracle(_) => self.query(&oracle::ddl(&t)).await?,
             // the second column of SHOW CREATE TABLE (it answers for views too)
             Db::My(_) => self.query(&format!("SHOW CREATE TABLE `{}`", table.replace('`', "``"))).await?,
         };

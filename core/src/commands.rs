@@ -1,6 +1,6 @@
 //! The Tauri commands the UI calls (see ui/lib/api.ts), except the window one.
 use crate::conn::{find, keychain, load, save, set_password, Conn};
-use crate::db::{files, mongo, Db, Grid, Opts};
+use crate::db::{files, mongodb, Db, Grid, Opts};
 use crate::session::{active, open_as, reopen, session, Active, Run, Running};
 use crate::R;
 use serde::Serialize;
@@ -211,7 +211,7 @@ pub(crate) async fn table_data(state: State<'_, Active>, table: String, limit: u
 /// `run`: an id to stop this run with (cancel_query).
 pub(crate) async fn run_query(state: State<'_, Active>, running: State<'_, Running>, sql: String, limit: u32, run: Option<String>) -> R<Page> {
     let db = active(&state)?;
-    if matches!(db, Db::Mongo(..)) && session(&state)?.1.read_only && mongo::is_write(&sql) {
+    if matches!(db, Db::Mongo(..)) && session(&state)?.1.read_only && mongodb::is_write(&sql) {
         return Err("This connection is read-only. Unlock it in the header to change data.".into());
     }
     let t = Instant::now();

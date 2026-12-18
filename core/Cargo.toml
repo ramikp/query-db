@@ -45,6 +45,7 @@ redis = { version = "1.8.5", default-features = false, features = ["tokio-comp",
 duckdb = { version = "1.20001.0", features = ["bundled"] }
 tiberius = { version = "0.13.0", default-features = false, features = ["rustls", "tds73", "chrono"] }
 tokio-util = { version = "0.7.20", features = ["compat"] }
+oracle = "0.6.3"
 
 # Windows only, already in the tree: title bar colours (window.rs)
 [target.'cfg(windows)'.dependencies]
