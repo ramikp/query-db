@@ -6,6 +6,7 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ### Added
 
+- SQL Server and Azure SQL: browse and edit like any SQL database, with the databases switchable from the header. Connections are always encrypted; tick "Trust the server certificate" for local or self-signed servers. Read-only connections run each batch in a transaction that is rolled back.
 - DuckDB: open a `.duckdb` file (or start in memory) from the picker or "Open file", and work with it like any SQL database. DuckDB is built into the app, so the app is larger and a first build takes noticeably longer.
 - Redis and Valkey: keys are listed in the sidebar and open by type (strings, hashes, lists, sets, sorted sets, streams); the query tab takes redis-cli style commands, and read-only connections refuse commands the server flags as writes.
 - Apache Druid, ClickHouse, Trino, Turso (libSQL), Cloudflare D1, Databricks SQL and Snowflake: browse tables and run SQL over HTTP (browse and query only, no grid edits). Elasticsearch connects with the OpenSearch driver, and Amazon Redshift with the PostgreSQL one.

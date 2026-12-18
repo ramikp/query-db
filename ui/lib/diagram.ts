@@ -27,6 +27,13 @@ ORDER BY 1, 2`;
 FROM information_schema.key_column_usage
 WHERE table_schema = database() AND referenced_table_name IS NOT NULL${table === null ? '' : ` AND (table_name = ${t} OR referenced_table_name = ${t})`}
 ORDER BY 1, 2`;
+  if (driver === 'mssql')
+    return `SELECT OBJECT_NAME(fk.parent_object_id) AS from_table, pc.name AS from_column, OBJECT_NAME(fk.referenced_object_id) AS to_table, rc.name AS to_column
+FROM sys.foreign_key_columns fk
+JOIN sys.columns pc ON pc.object_id = fk.parent_object_id AND pc.column_id = fk.parent_column_id
+JOIN sys.columns rc ON rc.object_id = fk.referenced_object_id AND rc.column_id = fk.referenced_column_id
+WHERE OBJECTPROPERTY(fk.parent_object_id, 'SchemaId') = SCHEMA_ID()${table === null ? '' : ` AND (OBJECT_NAME(fk.parent_object_id) = ${t} OR OBJECT_NAME(fk.referenced_object_id) = ${t})`}
+ORDER BY 1, 2`;
   if (driver === 'duckdb')
     return `SELECT table_name AS from_table, unnest(constraint_column_names) AS from_column, referenced_table AS to_table, unnest(referenced_column_names) AS to_column
 FROM duckdb_constraints()
@@ -57,6 +64,16 @@ ORDER BY c.table_name, c.ordinal_position`;
 FROM information_schema.columns c
 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
 WHERE c.table_schema = database()
+ORDER BY c.table_name, c.ordinal_position`;
+  if (driver === 'mssql')
+    return `SELECT c.table_name, c.column_name, c.data_type,
+  CASE WHEN EXISTS (SELECT 1 FROM information_schema.table_constraints tc
+    JOIN information_schema.key_column_usage k ON k.constraint_name = tc.constraint_name AND k.table_schema = tc.table_schema AND k.table_name = tc.table_name
+    WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = c.table_schema AND tc.table_name = c.table_name AND k.column_name = c.column_name)
+  THEN 'PRI' ELSE '' END
+FROM information_schema.columns c
+JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+WHERE c.table_schema = SCHEMA_NAME()
 ORDER BY c.table_name, c.ordinal_position`;
   if (driver === 'duckdb')
     return `SELECT c.table_name, c.column_name, c.data_type,

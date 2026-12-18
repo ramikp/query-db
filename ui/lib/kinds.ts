@@ -48,7 +48,7 @@ export const KINDS: Kind[] = [
   K('PostgreSQL', 'PG', 'blue', 'Relational', { driver: 'postgres', logo: siPostgresql, port: 5432, user: 'postgres' }),
   K('MySQL', 'MY', 'orange', 'Relational', { driver: 'mysql', logo: siMysql, port: 3306, user: 'root' }),
   K('MariaDB', 'MA', 'teal', 'Relational', { driver: 'mysql', logo: siMariadb, port: 3306, user: 'root' }),
-  K('SQL Server', 'MS', 'gray', 'Relational', { port: 1433 }),
+  K('SQL Server', 'MS', 'gray', 'Relational', { driver: 'mssql', port: 1433, user: 'sa' }),
   K('Oracle', 'OR', 'red', 'Relational', { port: 1521 }),
   K('CockroachDB', 'CR', 'purple', 'Relational', { driver: 'postgres', logo: siCockroachlabs, port: 26257, user: 'root' }),
   K('IBM Db2', 'D2', 'blue', 'Relational', { port: 50000 }),
@@ -84,7 +84,7 @@ export const KINDS: Kind[] = [
   K('Turso (libSQL)', 'TU', 'teal', 'Serverless', { driver: 'turso', logo: siTurso, port: 443 }),
   K('Cloudflare D1', 'D1', 'orange', 'Serverless', { driver: 'd1', logo: siCloudflare, port: 443 }),
   K('Amazon Aurora', 'AU', 'orange', 'Cloud', { driver: 'postgres', port: 5432, user: 'postgres' }),
-  K('Azure SQL', 'AZ', 'blue', 'Cloud', { port: 1433 }),
+  K('Azure SQL', 'AZ', 'blue', 'Cloud', { driver: 'mssql', port: 1433 }),
   K('Google Cloud SQL', 'GC', 'blue', 'Cloud', { driver: 'postgres', logo: siGooglecloud, port: 5432, user: 'postgres' }),
 
   K('SQLite', 'SL', 'purple', 'Embedded & files', { driver: 'sqlite', logo: siSqlite, sub: 'Local file' }),
@@ -147,6 +147,7 @@ export function urlExample(k: Kind): string | null {
     case 'mysql': return `${k.label === 'MariaDB' ? 'mariadb' : 'mysql'}://${k.user || 'user'}:pass@host${p}/db`;
     case 'mongodb': return 'mongodb+srv://user:pass@cluster0.ab1cd.mongodb.net/db';
     case 'neo4j': return `neo4j+s://${k.user || 'neo4j'}:pass@host${p}`;
+    case 'mssql': return `sqlserver://${k.user || 'user'}:pass@host${p}/db`;
     case 'redis': return `redis://user:pass@host${p}/0`;
     default: return null;
   }
@@ -171,10 +172,11 @@ const HOSTED: [RegExp, string][] = [
   [/tidbcloud\.com$/, 'TiDB'],
   [/cockroachlabs\.cloud$/, 'CockroachDB'],
   [/rds\.amazonaws\.com$/, 'Amazon Aurora'],
+  [/database\.windows\.net$/, 'Azure SQL'],
 ];
 const SCHEMES: Record<string, string> = {
   postgres: 'PostgreSQL', postgresql: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', mongodb: 'MongoDB', 'mongodb+srv': 'MongoDB',
-  redis: 'Redis', rediss: 'Redis',
+  redis: 'Redis', rediss: 'Redis', sqlserver: 'SQL Server', mssql: 'SQL Server',
   neo4j: 'Neo4j', 'neo4j+s': 'Neo4j', bolt: 'Neo4j', 'bolt+s': 'Neo4j',
 };
 
@@ -232,7 +234,7 @@ export function ago(secs: number | null | undefined, now = Date.now() / 1000): s
 
 /** Address with its scheme, as shown on connection cards: postgres://localhost:5432/shop. */
 export const url = (c: Conn): string =>
-  isFile(c.driver) ? c.database : `${c.driver === 'mongodb' && c.srv ? 'mongodb+srv' : c.driver === 'neo4j' ? (c.srv ? 'neo4j+s' : 'bolt') : c.driver === 'redis' ? (c.srv ? 'rediss' : 'redis') : HTTP_DRIVERS.includes(c.driver) ? (c.srv || TOKEN_HOSTS[c.driver] ? 'https' : 'http') : c.driver}://${address(c)}`;
+  isFile(c.driver) ? c.database : `${c.driver === 'mongodb' && c.srv ? 'mongodb+srv' : c.driver === 'neo4j' ? (c.srv ? 'neo4j+s' : 'bolt') : c.driver === 'redis' ? (c.srv ? 'rediss' : 'redis') : c.driver === 'mssql' ? 'sqlserver' : HTTP_DRIVERS.includes(c.driver) ? (c.srv || TOKEN_HOSTS[c.driver] ? 'https' : 'http') : c.driver}://${address(c)}`;
 
 /** Day heading for a unix-seconds time: "Today", "Yesterday", else "26-11-2026" (DD-MM-YYYY, local time). */
 export function dayLabel(secs: number, now = new Date()): string {
