@@ -49,7 +49,7 @@ export const KINDS: Kind[] = [
   K('MySQL', 'MY', 'orange', 'Relational', { driver: 'mysql', logo: siMysql, port: 3306, user: 'root' }),
   K('MariaDB', 'MA', 'teal', 'Relational', { driver: 'mysql', logo: siMariadb, port: 3306, user: 'root' }),
   K('SQL Server', 'MS', 'gray', 'Relational', { driver: 'mssql', port: 1433, user: 'sa' }),
-  K('Oracle', 'OR', 'red', 'Relational', { port: 1521 }),
+  K('Oracle', 'OR', 'red', 'Relational', { driver: 'oracle', port: 1521, user: 'system' }),
   K('CockroachDB', 'CR', 'purple', 'Relational', { driver: 'postgres', logo: siCockroachlabs, port: 26257, user: 'root' }),
   K('IBM Db2', 'D2', 'blue', 'Relational', { port: 50000 }),
   K('TiDB', 'TI', 'red', 'Relational', { driver: 'mysql', logo: siTidb, port: 4000, user: 'root' }),
@@ -147,6 +147,7 @@ export function urlExample(k: Kind): string | null {
     case 'mysql': return `${k.label === 'MariaDB' ? 'mariadb' : 'mysql'}://${k.user || 'user'}:pass@host${p}/db`;
     case 'mongodb': return 'mongodb+srv://user:pass@cluster0.ab1cd.mongodb.net/db';
     case 'neo4j': return `neo4j+s://${k.user || 'neo4j'}:pass@host${p}`;
+    case 'oracle': return `oracle://${k.user || 'user'}:pass@host${p}/service`;
     case 'mssql': return `sqlserver://${k.user || 'user'}:pass@host${p}/db`;
     case 'redis': return `redis://user:pass@host${p}/0`;
     default: return null;
@@ -176,7 +177,7 @@ const HOSTED: [RegExp, string][] = [
 ];
 const SCHEMES: Record<string, string> = {
   postgres: 'PostgreSQL', postgresql: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', mongodb: 'MongoDB', 'mongodb+srv': 'MongoDB',
-  redis: 'Redis', rediss: 'Redis', sqlserver: 'SQL Server', mssql: 'SQL Server',
+  redis: 'Redis', rediss: 'Redis', sqlserver: 'SQL Server', mssql: 'SQL Server', oracle: 'Oracle',
   neo4j: 'Neo4j', 'neo4j+s': 'Neo4j', bolt: 'Neo4j', 'bolt+s': 'Neo4j',
 };
 

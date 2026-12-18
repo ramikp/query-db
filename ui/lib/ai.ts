@@ -9,6 +9,7 @@ const LANGUAGE: Record<Driver, string> = {
   sqlite: 'SQLite SQL',
   duckdb: 'DuckDB SQL',
   mssql: 'Microsoft SQL Server T-SQL',
+  oracle: 'Oracle SQL (one statement, no trailing semicolon)',
   mongodb: 'a single MongoDB database command as strict JSON, such as {"find":"users","filter":{"plan":"pro"},"limit":50}',
   neo4j: 'Neo4j Cypher',
   redis: 'a single Redis command, such as HGETALL user:1',

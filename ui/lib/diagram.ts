@@ -27,6 +27,14 @@ ORDER BY 1, 2`;
 FROM information_schema.key_column_usage
 WHERE table_schema = database() AND referenced_table_name IS NOT NULL${table === null ? '' : ` AND (table_name = ${t} OR referenced_table_name = ${t})`}
 ORDER BY 1, 2`;
+  if (driver === 'oracle')
+    return `SELECT a.table_name AS from_table, a.column_name AS from_column, p.table_name AS to_table, b.column_name AS to_column
+FROM user_constraints c
+JOIN user_cons_columns a ON a.constraint_name = c.constraint_name
+JOIN user_constraints p ON p.constraint_name = c.r_constraint_name
+JOIN user_cons_columns b ON b.constraint_name = p.constraint_name AND b.position = a.position
+WHERE c.constraint_type = 'R'${table === null ? '' : ` AND (a.table_name = ${t} OR p.table_name = ${t})`}
+ORDER BY 1, 2`;
   if (driver === 'mssql')
     return `SELECT OBJECT_NAME(fk.parent_object_id) AS from_table, pc.name AS from_column, OBJECT_NAME(fk.referenced_object_id) AS to_table, rc.name AS to_column
 FROM sys.foreign_key_columns fk
@@ -65,6 +73,13 @@ FROM information_schema.columns c
 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
 WHERE c.table_schema = database()
 ORDER BY c.table_name, c.ordinal_position`;
+  if (driver === 'oracle')
+    return `SELECT c.table_name, c.column_name, c.data_type,
+  CASE WHEN EXISTS (SELECT 1 FROM user_constraints k JOIN user_cons_columns kc ON kc.constraint_name = k.constraint_name
+    WHERE k.constraint_type = 'P' AND k.table_name = c.table_name AND kc.column_name = c.column_name) THEN 'PRI' ELSE '' END
+FROM user_tab_columns c
+JOIN user_tables t ON t.table_name = c.table_name
+ORDER BY c.table_name, c.column_id`;
   if (driver === 'mssql')
     return `SELECT c.table_name, c.column_name, c.data_type,
   CASE WHEN EXISTS (SELECT 1 FROM information_schema.table_constraints tc
