@@ -27,6 +27,11 @@ ORDER BY 1, 2`;
 FROM information_schema.key_column_usage
 WHERE table_schema = database() AND referenced_table_name IS NOT NULL${table === null ? '' : ` AND (table_name = ${t} OR referenced_table_name = ${t})`}
 ORDER BY 1, 2`;
+  if (driver === 'duckdb')
+    return `SELECT table_name AS from_table, unnest(constraint_column_names) AS from_column, referenced_table AS to_table, unnest(referenced_column_names) AS to_column
+FROM duckdb_constraints()
+WHERE constraint_type = 'FOREIGN KEY' AND schema_name = current_schema()${table === null ? '' : ` AND (table_name = ${t} OR referenced_table = ${t})`}
+ORDER BY 1, 2`;
   if (driver === 'sqlite')
     return `SELECT m.name AS from_table, f."from" AS from_column, f."table" AS to_table, f."to" AS to_column
 FROM sqlite_master m, pragma_foreign_key_list(m.name) f
@@ -52,6 +57,13 @@ ORDER BY c.table_name, c.ordinal_position`;
 FROM information_schema.columns c
 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
 WHERE c.table_schema = database()
+ORDER BY c.table_name, c.ordinal_position`;
+  if (driver === 'duckdb')
+    return `SELECT c.table_name, c.column_name, c.data_type,
+  CASE WHEN EXISTS (SELECT 1 FROM duckdb_constraints() k WHERE k.table_name = c.table_name AND k.constraint_type = 'PRIMARY KEY' AND list_contains(k.constraint_column_names, c.column_name)) THEN 'PRI' ELSE '' END
+FROM information_schema.columns c
+JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+WHERE c.table_schema = current_schema()
 ORDER BY c.table_name, c.ordinal_position`;
   if (driver === 'sqlite')
     return `SELECT m.name, p.name, p.type, CASE WHEN p.pk > 0 THEN 'PRI' ELSE '' END

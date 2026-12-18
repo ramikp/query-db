@@ -16,8 +16,10 @@
 </script>
 
 <!-- Tints are mixed against the theme, so they read well in light and dark. -->
-<div class="badge mono" class:logo={!!k.logo} class:inky class:pale aria-hidden="true" style:--t={color}>
-  {#if k.logo}
+<div class="badge mono" class:logo={!!k.logo || !!k.img} class:inky class:pale aria-hidden="true" style:--t={color}>
+  {#if k.img}
+    <img src={k.img} alt="" />
+  {:else if k.logo}
     <svg viewBox="0 0 24 24"><path d={k.logo.path} /></svg>
   {:else}
     {k.abbr}
@@ -30,6 +32,7 @@
     color: color-mix(in srgb, var(--t) 75%, var(--tint-text));
   }
   .logo { background: color-mix(in srgb, var(--t) 10%, var(--surface)); }
+  img { width: 100%; height: 100%; object-fit: contain; }
   svg { width: 70%; height: 70%; fill: var(--t); }
   :global([data-theme='light']) .pale svg { fill: color-mix(in srgb, var(--t) 55%, black); }
   :global([data-theme='dark']) .logo { background: color-mix(in srgb, var(--t) 28%, var(--surface)); }

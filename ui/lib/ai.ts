@@ -7,8 +7,18 @@ const LANGUAGE: Record<Driver, string> = {
   postgres: 'PostgreSQL SQL',
   mysql: 'MySQL SQL',
   sqlite: 'SQLite SQL',
+  duckdb: 'DuckDB SQL',
   mongodb: 'a single MongoDB database command as strict JSON, such as {"find":"users","filter":{"plan":"pro"},"limit":50}',
   neo4j: 'Neo4j Cypher',
+  redis: 'a single Redis command, such as HGETALL user:1',
+  druid: 'Apache Druid SQL',
+  clickhouse: 'ClickHouse SQL',
+  trino: 'Trino SQL',
+  turso: 'SQLite SQL (libSQL)',
+  d1: 'SQLite SQL',
+  databricks: 'Databricks SQL',
+  snowflake: 'Snowflake SQL',
+  opensearch: 'an OpenSearch REST request: a line like POST my-index/_search, then a JSON body, such as {"query":{"match_all":{}},"size":50}',
 };
 
 /** The names that appear as words in `text` first, so they survive the size limit. */

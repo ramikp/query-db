@@ -5,7 +5,7 @@
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
   import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
   import { api, errMsg, isDesktop, DESKTOP_ONLY, type Conn } from './lib/api';
-  import { fileTitle, fileKind, fileName, repairedName, type Prefill } from './lib/kinds';
+  import { fileTitle, fileKind, fileName, isFile, kindOf, repairedName, type Prefill } from './lib/kinds';
   import Welcome from './pages/Welcome.svelte';
   import DatabasePicker from './pages/DatabasePicker.svelte';
   import ConnectionDialog from './components/connections/ConnectionDialog.svelte';
@@ -134,7 +134,7 @@
         multiple: false,
         directory,
         title: directory ? 'Open a folder of CSV or Parquet files' : 'Open a database or data file',
-        filters: [{ name: 'SQLite, CSV or Parquet', extensions: ['sqlite', 'sqlite3', 'db', 'db3', 's3db', 'csv', 'tsv', 'parquet'] }],
+        filters: [{ name: 'SQLite, DuckDB, CSV or Parquet', extensions: ['sqlite', 'sqlite3', 'db', 'db3', 's3db', 'duckdb', 'ddb', 'csv', 'tsv', 'parquet'] }],
       })) as string | null;
     } catch (e) {
       error = `Could not open the file picker: ${errMsg(e)}`;
@@ -142,9 +142,9 @@
     }
     if (!path) return; // cancelled
     try {
-      let c = conns.find((x) => x.driver === 'sqlite' && x.database === path);
+      let c = conns.find((x) => isFile(x.driver) && x.database === path);
       c ??= await track(api.saveConnection(
-        { id: '', name: directory ? fileName(path) : fileTitle(path), driver: 'sqlite', kind: directory ? 'CSV / Parquet files' : fileKind(path), tags: ['LOCAL'], host: '', port: '', user: '', database: path },
+        { id: '', name: directory ? fileName(path) : fileTitle(path), driver: kindOf(directory ? 'CSV / Parquet files' : fileKind(path)).driver ?? 'sqlite', kind: directory ? 'CSV / Parquet files' : fileKind(path), tags: ['LOCAL'], host: '', port: '', user: '', database: path },
         null,
       ));
       await reload();
@@ -167,7 +167,7 @@
   $effect(() => {
     if (!isDesktop) return;
     const c = screen === 'main' ? active : null;
-    const where = c && (c.driver === 'sqlite' ? c.database : `${c.host || 'localhost'}${c.database ? ` / ${c.database}` : ''}`);
+    const where = c && (isFile(c.driver) ? c.database : `${c.host || 'localhost'}${c.database ? ` / ${c.database}` : ''}`);
     getCurrentWindow().setTitle(c ? `QueryDB - ${c.name} (${where})` : 'QueryDB').catch(() => {});
   });
 

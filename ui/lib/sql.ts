@@ -4,8 +4,8 @@ import { format } from 'sql-formatter';
  * Throws on text it can't parse, so a query is never half-rewritten. */
 export function beautify(driver: string, src: string): string {
   if (driver === 'mongodb') return JSON.stringify(JSON.parse(src), null, 2);
-  if (driver === 'neo4j') return src; // the formatter would mangle Cypher
-  const language = driver === 'postgres' ? 'postgresql' : driver === 'mysql' ? 'mysql' : 'sqlite';
+  if (driver === 'neo4j' || driver === 'opensearch' || driver === 'redis') return src; // the formatter would mangle Cypher
+  const language = driver === 'postgres' ? 'postgresql' : driver === 'mysql' ? 'mysql' : driver === 'duckdb' ? 'duckdb' : 'sqlite';
   return format(src, { language, keywordCase: 'upper', tabWidth: 2 });
 }
 
@@ -57,7 +57,7 @@ export function statementAt(src: string, pos: number): string {
 
 /** A quoted identifier: `name` for MySQL, "name" for the rest; embedded quotes are doubled. */
 export const quoteIdent = (driver: string, name: string): string =>
-  driver === 'mysql' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
+  driver === 'mysql' || driver === 'databricks' ? `\`${name.replace(/`/g, '``')}\`` : `"${name.replace(/"/g, '""')}"`;
 
 export interface NewColumn { name: string; type: string; nullable: boolean; dflt: string }
 
@@ -88,6 +88,12 @@ export const TYPE_GROUPS: Record<string, TypeGroup[]> = {
     { label: 'Date & time', types: ['datetime', 'timestamp', 'date', 'time', 'year'] },
     { label: 'Other', types: ['tinyint(1)', 'json', 'blob'] },
   ],
+  duckdb: [
+    { label: 'Text', types: ['VARCHAR', 'TEXT', 'UUID'] },
+    { label: 'Numbers', types: ['INTEGER', 'BIGINT', 'SMALLINT', 'DOUBLE', 'DECIMAL(10,2)', 'HUGEINT'] },
+    { label: 'Date & time', types: ['TIMESTAMP', 'DATE', 'TIME', 'TIMESTAMPTZ', 'INTERVAL'] },
+    { label: 'Other', types: ['BOOLEAN', 'JSON', 'BLOB'] },
+  ],
   sqlite: [
     { label: 'Storage classes', types: ['TEXT', 'INTEGER', 'REAL', 'NUMERIC', 'BLOB'] },
   ],
@@ -103,7 +109,7 @@ export const isListedType = (driver: string, type: string): boolean =>
   typesFor(driver).some((t) => t.toLowerCase() === type.trim().toLowerCase());
 
 /** The usual auto-numbered primary key for a new table, as one SQL type. */
-export const ID_COLUMN: Record<string, string> = { postgres: 'bigserial', mysql: 'bigint AUTO_INCREMENT', sqlite: 'INTEGER' };
+export const ID_COLUMN: Record<string, string> = { postgres: 'bigserial', mysql: 'bigint AUTO_INCREMENT', sqlite: 'INTEGER', duckdb: 'BIGINT' };
 
 /** The same key as a form column: a listed type, with MySQL's AUTO_INCREMENT as the Auto-number option. */
 export const idColumn = (driver: string): TableColumn =>

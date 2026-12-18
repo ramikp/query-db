@@ -3,7 +3,7 @@
   import { vault } from '../../lib/platform';
   import Icon from '../icons/Icon.svelte';
   import { api, errMsg, type Conn } from '../../lib/api';
-  import { kindColor, kindOf, parseUrl, tagColor, type Prefill } from '../../lib/kinds';
+  import { HTTP_DRIVERS, TOKEN_HOSTS, isFile, kindColor, kindOf, parseUrl, tagColor, urlExample, type Prefill } from '../../lib/kinds';
   import { allTags } from '../../lib/tags.svelte';
   import NewTag from '../shared/NewTag.svelte';
   import Badge from '../shared/Badge.svelte';
@@ -44,9 +44,14 @@
   const toggle = (t: string) => (tags = tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t]);
 
   const k = $derived(kindOf(kind));
-  const lite = $derived(k.driver === 'sqlite');
+  const lite = $derived(isFile(k.driver ?? ''));
   const mongo = $derived(k.driver === 'mongodb');
   const neo = $derived(k.driver === 'neo4j');
+  const kv = $derived(k.driver === 'redis');
+  const example = $derived(urlExample(k));
+  const rest = $derived(HTTP_DRIVERS.includes(k.driver ?? '')); // http(s): TLS checkbox
+  const hosted = $derived(TOKEN_HOSTS[k.driver ?? '']); // API-token services: no port or TLS choice
+  const os = $derived(['opensearch', 'druid', 'turso'].includes(k.driver ?? '')); // no database field
 
   // Paste a URL (postgres://user:pass@host:5432/db, a SQLite path…) and the fields below fill in from it.
   let url = $state('');
@@ -54,7 +59,7 @@
   function fromUrl() {
     if (!url.trim()) return void (urlNote = null);
     const p = parseUrl(url);
-    if (!p) return void (urlNote = { text: 'Not a URL QueryDB can read. Start it with postgres://, mysql://, mariadb://, mongodb://, neo4j:// or bolt://, or paste a SQLite file path.', ok: false });
+    if (!p) return void (urlNote = { text: 'Not a URL QueryDB can read. Start it with postgres://, mysql://, mariadb://, mongodb://, neo4j://, bolt:// or redis://, or paste a SQLite or DuckDB file path.', ok: false });
     // keep a more specific kind (Supabase, Neon…) when the URL is for the same driver
     if (kindOf(p.kind).driver !== k.driver) kind = p.kind;
     if (!name.trim()) name = p.name;
@@ -70,7 +75,7 @@
   const current = (): Conn => ({
     id: savedId, name: name.trim(), driver: k.driver ?? 'postgres', kind, tags: [...tags], folder: folder.trim(), // only kinds with a driver get here
     host: host.trim(), port: port.trim() || String(k.port ?? ''), user: user.trim() || k.user || '', database: database.trim(),
-    srv: (mongo || neo) && srv,
+    srv: (mongo || neo || rest || kv) && srv,
   });
   // null = keep the stored password (edit mode, field left empty)
   const pw = () => (conn && !password ? null : password);
@@ -136,10 +141,10 @@
     </header>
 
     <div class="body">
-      {#if !conn}
+      {#if !conn && example}
         <div class="url">
           <input class="mono" bind:value={url} oninput={fromUrl} aria-label="Connection string (optional)" spellcheck="false"
-            placeholder="Paste connection string: {lite ? (k.label === 'SQLite' ? '~/data/app.sqlite' : '~/data/exports') : mongo ? 'mongodb+srv://user:pass@host/db' : neo ? 'neo4j+s://user:pass@host' : 'postgres://user:pass@host:5432/db'}" />
+            placeholder="Paste connection string: {example}" />
           {#if urlNote}<small class:ok={urlNote.ok} class:err={!urlNote.ok}>{urlNote.text}</small>{/if}
         </div>
         <div class="or">or fill in manually</div>
@@ -167,11 +172,11 @@
       </div>
 
       {#if lite}
-        <h3>{k.label === 'SQLite' ? 'Database file' : 'Data folder or file'}</h3>
+        <h3>{k.label === 'SQLite' || k.label === 'DuckDB' ? 'Database file' : 'Data folder or file'}</h3>
         <div class="card">
           <label class="row">
             <span>File</span>
-            <input class="mono" bind:value={database} placeholder={k.label === 'SQLite' ? '~/Documents/app.sqlite' : '~/Documents/exports (folder or single file)'} />
+            <input class="mono" bind:value={database} placeholder={k.label === 'SQLite' ? '~/Documents/app.sqlite' : k.label === 'DuckDB' ? '~/Documents/analytics.duckdb' : '~/Documents/exports (folder or single file)'} />
           </label>
         </div>
         <small>An absolute path, or one starting with ~/</small>
@@ -180,18 +185,22 @@
         <div class="card">
           <label class="row">
             <span>Host</span>
-            <input bind:value={host} placeholder={mongo && srv ? 'cluster0.ab1cd.mongodb.net' : 'localhost'} />
+            <input bind:value={host} placeholder={hosted?.host ?? (mongo && srv ? 'cluster0.ab1cd.mongodb.net' : 'localhost')} />
           </label>
-          {#if !(mongo && srv)}
+          {#if !(mongo && srv) && !hosted}
             <label class="row">
               <span>Port</span>
               <input bind:value={port} inputmode="numeric" placeholder={String(k.port ?? '')} />
             </label>
           {/if}
-          <label class="row">
+          {#if !os}<label class="row">
             <span>Database</span>
-            <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : neo ? 'default: neo4j' : 'optional'} />
+            <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : neo ? 'default: neo4j' : kv ? 'database number (default 0)' : hosted?.db || (k.driver === 'trino' ? 'catalog.schema' : k.driver === 'clickhouse' ? 'default' : 'optional')} />
           </label>
+          {/if}
+          {#if (rest || kv) && !hosted}
+            <label class="row check"><span>TLS</span><input type="checkbox" bind:checked={srv} /> {kv ? 'Use TLS (rediss://)' : 'Use https://'}</label>
+          {/if}
           {#if neo}
             <label class="row check"><span>TLS</span><input type="checkbox" bind:checked={srv} /> Encrypted (neo4j+s://), for Aura</label>
           {/if}
@@ -204,11 +213,11 @@
         <div class="card">
           <label class="row">
             <span>User</span>
-            <input bind:value={user} placeholder={k.user || 'user name'} />
+            <input bind:value={user} placeholder={hosted?.user || k.user || 'user name'} />
           </label>
           <label class="row">
             <span>Password</span>
-            <input type="password" bind:value={password} placeholder={conn ? 'Unchanged' : 'password'} />
+            <input type="password" bind:value={password} placeholder={conn ? 'Unchanged' : hosted ? 'API token' : 'password'} />
           </label>
         </div>
         <small class="vault"><Icon name="lock" size={11} />Stored in your {vault}.</small>

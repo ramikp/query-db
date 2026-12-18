@@ -56,7 +56,12 @@ test('mongodb and mongodb+srv (Atlas)', () => {
 test('rejects what it does not understand', () => {
   expect(parseUrl('')).toBeNull();
   expect(parseUrl('hello')).toBeNull();
-  expect(parseUrl('redis://localhost:6379')).toBeNull();
+  expect(parseUrl('sqlserver://localhost:1433')).toBeNull();
+});
+
+test('reads redis URLs', () => {
+  expect(parseUrl('redis://default:pw@cache.local:6380/2')).toMatchObject({ kind: 'Redis', host: 'cache.local', port: '6380', user: 'default', password: 'pw', database: '2', srv: false });
+  expect(parseUrl('rediss://cache.local')?.srv).toBe(true);
 });
 
 test('ago', () => {
