@@ -9,6 +9,7 @@ const LANGUAGE: Record<Driver, string> = {
   sqlite: 'SQLite SQL',
   duckdb: 'DuckDB SQL',
   mssql: 'Microsoft SQL Server T-SQL',
+  hana: 'SAP HANA SQL (one statement, no trailing semicolon)',
   db2: 'IBM Db2 SQL (one statement, no trailing semicolon)',
   oracle: 'Oracle SQL (one statement, no trailing semicolon)',
   mongodb: 'a single MongoDB database command as strict JSON, such as {"find":"users","filter":{"plan":"pro"},"limit":50}',

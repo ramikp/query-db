@@ -64,6 +64,11 @@ test('reads SQL Server URLs', () => {
   expect(parseUrl('sqlserver://me@x:pw@acme.database.windows.net/app')?.kind).toBe('Azure SQL');
 });
 
+test('reads HANA URLs', () => {
+  expect(parseUrl('hdbsql://SYSTEM:pw@hana.local:30015')).toMatchObject({ kind: 'SAP HANA', host: 'hana.local', port: '30015', user: 'SYSTEM', srv: false });
+  expect(parseUrl('hdbsqls://u:p@abc.hana.prod.cloud.sap:443')?.srv).toBe(true);
+});
+
 test('reads Db2 URLs', () => {
   expect(parseUrl('db2://db2inst1:pw@db.local:50000/SAMPLE')).toMatchObject({ kind: 'IBM Db2', host: 'db.local', port: '50000', user: 'db2inst1', database: 'SAMPLE' });
 });

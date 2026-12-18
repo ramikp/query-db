@@ -27,6 +27,11 @@ ORDER BY 1, 2`;
 FROM information_schema.key_column_usage
 WHERE table_schema = database() AND referenced_table_name IS NOT NULL${table === null ? '' : ` AND (table_name = ${t} OR referenced_table_name = ${t})`}
 ORDER BY 1, 2`;
+  if (driver === 'hana')
+    return `SELECT TABLE_NAME AS from_table, COLUMN_NAME AS from_column, REFERENCED_TABLE_NAME AS to_table, REFERENCED_COLUMN_NAME AS to_column
+FROM SYS.REFERENTIAL_CONSTRAINTS
+WHERE SCHEMA_NAME = CURRENT_SCHEMA AND REFERENCED_SCHEMA_NAME = CURRENT_SCHEMA${table === null ? '' : ` AND (TABLE_NAME = ${t} OR REFERENCED_TABLE_NAME = ${t})`}
+ORDER BY 1, 2`;
   if (driver === 'db2')
     return `SELECT k.TABNAME AS from_table, k.COLNAME AS from_column, r.REFTABNAME AS to_table, pk.COLNAME AS to_column
 FROM SYSCAT.REFERENCES r
@@ -80,6 +85,12 @@ FROM information_schema.columns c
 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
 WHERE c.table_schema = database()
 ORDER BY c.table_name, c.ordinal_position`;
+  if (driver === 'hana')
+    return `SELECT c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE_NAME,
+  CASE WHEN EXISTS (SELECT 1 FROM SYS.CONSTRAINTS k WHERE k.SCHEMA_NAME = c.SCHEMA_NAME AND k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME AND k.IS_PRIMARY_KEY = 'TRUE') THEN 'PRI' ELSE '' END
+FROM SYS.TABLE_COLUMNS c
+WHERE c.SCHEMA_NAME = CURRENT_SCHEMA
+ORDER BY c.TABLE_NAME, c.POSITION`;
   if (driver === 'db2')
     return `SELECT c.TABNAME, c.COLNAME, c.TYPENAME, CASE WHEN c.KEYSEQ IS NOT NULL THEN 'PRI' ELSE '' END
 FROM SYSCAT.COLUMNS c

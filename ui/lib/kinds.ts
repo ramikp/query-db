@@ -55,7 +55,7 @@ export const KINDS: Kind[] = [
   K('TiDB', 'TI', 'red', 'Relational', { driver: 'mysql', logo: siTidb, port: 4000, user: 'root' }),
   K('YugabyteDB', 'YB', 'orange', 'Relational', { driver: 'postgres', port: 5433, user: 'yugabyte' }),
   K('Firebird', 'FB', 'orange', 'Relational', { port: 3050 }),
-  K('SAP HANA', 'HA', 'blue', 'Relational', { logo: siSap, port: 30015 }),
+  K('SAP HANA', 'HA', 'blue', 'Relational', { driver: 'hana', logo: siSap, port: 30015, user: 'SYSTEM' }),
 
   K('ClickHouse', 'CH', 'yellow', 'Analytics', { driver: 'clickhouse', logo: siClickhouse, port: 8123, user: 'default' }),
   K('Snowflake', 'SF', 'teal', 'Analytics', { driver: 'snowflake', logo: siSnowflake, port: 443 }),
@@ -147,6 +147,7 @@ export function urlExample(k: Kind): string | null {
     case 'mysql': return `${k.label === 'MariaDB' ? 'mariadb' : 'mysql'}://${k.user || 'user'}:pass@host${p}/db`;
     case 'mongodb': return 'mongodb+srv://user:pass@cluster0.ab1cd.mongodb.net/db';
     case 'neo4j': return `neo4j+s://${k.user || 'neo4j'}:pass@host${p}`;
+    case 'hana': return `hdbsql://${k.user || 'user'}:pass@host${p}`;
     case 'db2': return `db2://${k.user || 'user'}:pass@host${p}/database`;
     case 'oracle': return `oracle://${k.user || 'user'}:pass@host${p}/service`;
     case 'mssql': return `sqlserver://${k.user || 'user'}:pass@host${p}/db`;
@@ -178,7 +179,7 @@ const HOSTED: [RegExp, string][] = [
 ];
 const SCHEMES: Record<string, string> = {
   postgres: 'PostgreSQL', postgresql: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', mongodb: 'MongoDB', 'mongodb+srv': 'MongoDB',
-  redis: 'Redis', rediss: 'Redis', sqlserver: 'SQL Server', mssql: 'SQL Server', oracle: 'Oracle', db2: 'IBM Db2',
+  redis: 'Redis', rediss: 'Redis', sqlserver: 'SQL Server', mssql: 'SQL Server', oracle: 'Oracle', db2: 'IBM Db2', hdbsql: 'SAP HANA', hdbsqls: 'SAP HANA',
   neo4j: 'Neo4j', 'neo4j+s': 'Neo4j', bolt: 'Neo4j', 'bolt+s': 'Neo4j',
 };
 
@@ -214,7 +215,7 @@ export function parseUrl(raw: string): Prefill | null {
     user: decodeURIComponent(u.username),
     password: decodeURIComponent(u.password),
     database,
-    srv: proto === 'mongodb+srv' || proto === 'rediss' || (scheme === 'Neo4j' && proto.endsWith('+s')),
+    srv: proto === 'mongodb+srv' || proto === 'rediss' || proto === 'hdbsqls' || (scheme === 'Neo4j' && proto.endsWith('+s')),
   };
 }
 
@@ -236,7 +237,7 @@ export function ago(secs: number | null | undefined, now = Date.now() / 1000): s
 
 /** Address with its scheme, as shown on connection cards: postgres://localhost:5432/shop. */
 export const url = (c: Conn): string =>
-  isFile(c.driver) ? c.database : `${c.driver === 'mongodb' && c.srv ? 'mongodb+srv' : c.driver === 'neo4j' ? (c.srv ? 'neo4j+s' : 'bolt') : c.driver === 'redis' ? (c.srv ? 'rediss' : 'redis') : c.driver === 'mssql' ? 'sqlserver' : HTTP_DRIVERS.includes(c.driver) ? (c.srv || TOKEN_HOSTS[c.driver] ? 'https' : 'http') : c.driver}://${address(c)}`;
+  isFile(c.driver) ? c.database : `${c.driver === 'mongodb' && c.srv ? 'mongodb+srv' : c.driver === 'neo4j' ? (c.srv ? 'neo4j+s' : 'bolt') : c.driver === 'redis' ? (c.srv ? 'rediss' : 'redis') : c.driver === 'mssql' ? 'sqlserver' : c.driver === 'hana' ? (c.srv ? 'hdbsqls' : 'hdbsql') : HTTP_DRIVERS.includes(c.driver) ? (c.srv || TOKEN_HOSTS[c.driver] ? 'https' : 'http') : c.driver}://${address(c)}`;
 
 /** Day heading for a unix-seconds time: "Today", "Yesterday", else "26-11-2026" (DD-MM-YYYY, local time). */
 export function dayLabel(secs: number, now = new Date()): string {

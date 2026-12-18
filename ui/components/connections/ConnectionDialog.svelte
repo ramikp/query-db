@@ -54,6 +54,7 @@
   const ms = $derived(k.driver === 'mssql');
   const ora = $derived(k.driver === 'oracle');
   const db2 = $derived(k.driver === 'db2');
+  const hana = $derived(k.driver === 'hana');
   const example = $derived(urlExample(k));
   const rest = $derived(HTTP_DRIVERS.includes(k.driver ?? '')); // http(s): TLS checkbox
   const hosted = $derived(TOKEN_HOSTS[k.driver ?? '']); // API-token services: no port or TLS choice
@@ -65,7 +66,7 @@
   function fromUrl() {
     if (!url.trim()) return void (urlNote = null);
     const p = parseUrl(url);
-    if (!p) return void (urlNote = { text: 'Not a URL QueryDB can read. Start it with postgres://, mysql://, mariadb://, mongodb://, neo4j://, bolt://, redis://, sqlserver://, oracle:// or db2://, or paste a SQLite or DuckDB file path.', ok: false });
+    if (!p) return void (urlNote = { text: 'Not a URL QueryDB can read. Start it with postgres://, mysql://, mariadb://, mongodb://, neo4j://, bolt://, redis://, sqlserver://, oracle://, db2:// or hdbsql://, or paste a SQLite or DuckDB file path.', ok: false });
     // keep a more specific kind (Supabase, Neon…) when the URL is for the same driver
     if (kindOf(p.kind).driver !== k.driver) kind = p.kind;
     if (!name.trim()) name = p.name;
@@ -81,7 +82,7 @@
   const current = (): Conn => ({
     id: savedId, name: name.trim(), driver: k.driver ?? 'postgres', kind, tags: [...tags], folder: folder.trim(), // only kinds with a driver get here
     host: host.trim(), port: port.trim() || String(k.port ?? ''), user: user.trim() || k.user || '', database: database.trim(),
-    srv: (mongo || neo || rest || kv || ms || ora || db2) && srv,
+    srv: (mongo || neo || rest || kv || ms || ora || db2 || hana) && srv,
     tls: rest && !hosted && srv ? tls : '',
     ca_cert: rest && !hosted && srv && tls === 'custom' ? caCert.trim() : '',
   });
@@ -203,7 +204,7 @@
           {/if}
           {#if !os}<label class="row">
             <span>{ora ? 'Service' : 'Database'}</span>
-            <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : neo ? 'default: neo4j' : kv ? 'database number (default 0)' : ms ? 'optional (default: master)' : ora ? 'service name, e.g. FREEPDB1' : db2 ? 'database name, e.g. SAMPLE' : hosted?.db || (k.driver === 'trino' ? 'catalog.schema' : k.driver === 'clickhouse' ? 'default' : 'optional')} />
+            <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : neo ? 'default: neo4j' : kv ? 'database number (default 0)' : ms ? 'optional (default: master)' : ora ? 'service name, e.g. FREEPDB1' : db2 ? 'database name, e.g. SAMPLE' : hana ? 'tenant database (optional)' : hosted?.db || (k.driver === 'trino' ? 'catalog.schema' : k.driver === 'clickhouse' ? 'default' : 'optional')} />
           </label>
           {/if}
           {#if rest && !hosted}
@@ -229,8 +230,8 @@
               </label>
             {/if}
           {/if}
-          {#if (kv || ms || ora || db2) && !hosted}
-            <label class="row check"><span>{ms ? "Cert" : "TLS"}</span><input type="checkbox" bind:checked={srv} /> {db2 ? 'Use SSL' : ora ? 'Encrypted listener (tcps://)' : ms ? 'Trust the server certificate (local or self-signed servers)' : kv ? 'Use TLS (rediss://)' : 'Use https://'}</label>
+          {#if (kv || ms || ora || db2 || hana) && !hosted}
+            <label class="row check"><span>{ms ? "Cert" : "TLS"}</span><input type="checkbox" bind:checked={srv} /> {hana ? 'Use TLS (HANA Cloud: port 443)' : db2 ? 'Use SSL' : ora ? 'Encrypted listener (tcps://)' : ms ? 'Trust the server certificate (local or self-signed servers)' : kv ? 'Use TLS (rediss://)' : 'Use https://'}</label>
           {/if}
           {#if neo}
             <label class="row check"><span>TLS</span><input type="checkbox" bind:checked={srv} /> Encrypted (neo4j+s://), for Aura</label>
