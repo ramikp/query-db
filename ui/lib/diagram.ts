@@ -27,6 +27,13 @@ ORDER BY 1, 2`;
 FROM information_schema.key_column_usage
 WHERE table_schema = database() AND referenced_table_name IS NOT NULL${table === null ? '' : ` AND (table_name = ${t} OR referenced_table_name = ${t})`}
 ORDER BY 1, 2`;
+  if (driver === 'db2')
+    return `SELECT k.TABNAME AS from_table, k.COLNAME AS from_column, r.REFTABNAME AS to_table, pk.COLNAME AS to_column
+FROM SYSCAT.REFERENCES r
+JOIN SYSCAT.KEYCOLUSE k ON k.CONSTNAME = r.CONSTNAME AND k.TABSCHEMA = r.TABSCHEMA
+JOIN SYSCAT.KEYCOLUSE pk ON pk.CONSTNAME = r.REFKEYNAME AND pk.TABSCHEMA = r.REFTABSCHEMA AND pk.COLSEQ = k.COLSEQ
+WHERE r.TABSCHEMA = CURRENT SCHEMA${table === null ? '' : ` AND (r.TABNAME = ${t} OR r.REFTABNAME = ${t})`}
+ORDER BY 1, 2`;
   if (driver === 'oracle')
     return `SELECT a.table_name AS from_table, a.column_name AS from_column, p.table_name AS to_table, b.column_name AS to_column
 FROM user_constraints c
@@ -73,6 +80,12 @@ FROM information_schema.columns c
 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
 WHERE c.table_schema = database()
 ORDER BY c.table_name, c.ordinal_position`;
+  if (driver === 'db2')
+    return `SELECT c.TABNAME, c.COLNAME, c.TYPENAME, CASE WHEN c.KEYSEQ IS NOT NULL THEN 'PRI' ELSE '' END
+FROM SYSCAT.COLUMNS c
+JOIN SYSCAT.TABLES t ON t.TABSCHEMA = c.TABSCHEMA AND t.TABNAME = c.TABNAME AND t.TYPE = 'T'
+WHERE c.TABSCHEMA = CURRENT SCHEMA
+ORDER BY c.TABNAME, c.COLNO`;
   if (driver === 'oracle')
     return `SELECT c.table_name, c.column_name, c.data_type,
   CASE WHEN EXISTS (SELECT 1 FROM user_constraints k JOIN user_cons_columns kc ON kc.constraint_name = k.constraint_name

@@ -56,12 +56,16 @@ test('mongodb and mongodb+srv (Atlas)', () => {
 test('rejects what it does not understand', () => {
   expect(parseUrl('')).toBeNull();
   expect(parseUrl('hello')).toBeNull();
-  expect(parseUrl('db2://localhost:50000')).toBeNull();
+  expect(parseUrl('firebird://localhost:3050')).toBeNull();
 });
 
 test('reads SQL Server URLs', () => {
   expect(parseUrl('sqlserver://sa:pw@db.local:1433/shop')).toMatchObject({ kind: 'SQL Server', host: 'db.local', port: '1433', user: 'sa', database: 'shop' });
   expect(parseUrl('sqlserver://me@x:pw@acme.database.windows.net/app')?.kind).toBe('Azure SQL');
+});
+
+test('reads Db2 URLs', () => {
+  expect(parseUrl('db2://db2inst1:pw@db.local:50000/SAMPLE')).toMatchObject({ kind: 'IBM Db2', host: 'db.local', port: '50000', user: 'db2inst1', database: 'SAMPLE' });
 });
 
 test('reads Oracle URLs', () => {

@@ -10,7 +10,7 @@ async function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
   return tauriInvoke<T>(cmd, args);
 }
 
-export type Driver = 'postgres' | 'mysql' | 'sqlite' | 'mongodb' | 'neo4j' | 'opensearch' | 'druid' | 'clickhouse' | 'trino' | 'turso' | 'd1' | 'databricks' | 'snowflake' | 'redis' | 'duckdb' | 'mssql' | 'oracle';
+export type Driver = 'postgres' | 'mysql' | 'sqlite' | 'mongodb' | 'neo4j' | 'opensearch' | 'druid' | 'clickhouse' | 'trino' | 'turso' | 'd1' | 'databricks' | 'snowflake' | 'redis' | 'duckdb' | 'mssql' | 'oracle' | 'db2';
 export type Env = string; // a tag: LOCAL / DEV / STAGING / PROD or one the user made
 
 export interface Conn {
