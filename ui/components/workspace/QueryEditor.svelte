@@ -17,6 +17,15 @@
 
   let editor = $state<HTMLTextAreaElement>();
 
+  // OpenSearch: the method and endpoint live in a bar above the editor, which holds only the JSON payload.
+  // A payload that starts with its own request line (older or reopened queries) is run as written.
+  const REQ_LINE = /^(GET|POST|PUT|DELETE|HEAD)\s/i;
+  const METHODS = ['POST', 'GET', 'PUT', 'DELETE', 'HEAD'];
+  const method = $derived((q.req?.trim().split(/\s+/)[0] || 'POST').toUpperCase());
+  const path = $derived(q.req?.trim().split(/\s+/).slice(1).join('') ?? '');
+  const setReq = (m: string, p: string) => (q.req = `${m} ${p.trim()}`);
+  const withReq = (body: string) => (ws.search && !REQ_LINE.test(body.trimStart()) ? `${method} ${path}\n${body}` : body);
+
   // Editor height: drag the bar under it; remembered, double-click goes back to the default.
   const HKEY = 'querydb.editorHeight', HMIN = 80;
   let codeH = $state(Number(localStorage.getItem(HKEY)) || 0); // 0: default (34vh)
@@ -84,10 +93,12 @@
   /** Runs the selection if there is one, otherwise the statement at the cursor (MongoDB: the whole JSON). */
   async function run() {
     const e = editor;
-    const s = e && e.selectionStart !== e.selectionEnd ? q.sql.slice(e.selectionStart, e.selectionEnd)
+    let s = e && e.selectionStart !== e.selectionEnd ? q.sql.slice(e.selectionStart, e.selectionEnd)
       : mongo || ws.search || ws.kv || !e ? q.sql
       : statementAt(q.sql, e.selectionStart);
     if (!s.trim() || q.running) return;
+    if (ws.search && !REQ_LINE.test(s.trimStart()) && !path) return void (q.err = 'Enter the endpoint above the editor, like api_logs/_search.');
+    s = withReq(s);
     const tab = q; // you may switch tabs while it runs
     tab.running = true;
     tab.run = crypto.randomUUID();
@@ -243,6 +254,16 @@
 
 <svelte:window onclick={(ev) => limitWrap?.contains(ev.target as Node) || (limitOpen = false)} onkeydown={(e) => e.key === 'Escape' && (limitOpen = false)} />
 
+{#if ws.search}
+  <div class="reqbar">
+    <select class="method mono" aria-label="HTTP method" value={method} onchange={(e) => setReq(e.currentTarget.value, path)}>
+      {#each METHODS as m (m)}<option>{m}</option>{/each}
+    </select>
+    <input class="path mono" list="os-paths" aria-label="Endpoint" placeholder="my-index/_search" spellcheck="false" autocomplete="off"
+      value={path} oninput={(e) => setReq(method, e.currentTarget.value)} onkeydown={(e) => { if (mod(e) && e.key === 'Enter') { e.preventDefault(); run(); } }} />
+    <datalist id="os-paths">{#each ws.objs as o (o.name)}<option value="{o.name}/_search"></option>{/each}</datalist>
+  </div>
+{/if}
 <!-- Editor: a transparent textarea over a highlighted copy, with line numbers; the box scrolls both. -->
 <div class="code" bind:this={codeEl} style:height={codeH ? `${codeH}px` : null} onscroll={closeSuggestions}>
   <div class="gutter mono" aria-hidden="true">{#each { length: lines } as _, i (i)}<div>{i + 1}</div>{/each}</div>
@@ -254,8 +275,8 @@
       bind:value={q.sql}
       wrap="off"
       spellcheck="false"
-      aria-label={mongo ? 'Query (JSON)' : ws.graph ? 'Cypher' : ws.search ? 'Request' : ws.kv ? 'Command' : 'SQL'}
-      placeholder={mongo ? '{ "find": "users", "filter": { "plan": "pro" }, "limit": 50 }' : ws.graph ? 'MATCH (n) RETURN n LIMIT 25' : ws.kv ? 'GET mykey\nHGETALL user:1' : ws.search ? 'GET my-index/_search\n{ "query": { "match_all": {} }, "size": 50 }' : 'SELECT * FROM …   (select text to run only that part)'}
+      aria-label={mongo ? 'Query (JSON)' : ws.graph ? 'Cypher' : ws.search ? 'Request body (JSON)' : ws.kv ? 'Command' : 'SQL'}
+      placeholder={mongo ? '{ "find": "users", "filter": { "plan": "pro" }, "limit": 50 }' : ws.graph ? 'MATCH (n) RETURN n LIMIT 25' : ws.kv ? 'GET mykey\nHGETALL user:1' : ws.search ? '{ "query": { "match_all": {} }, "sort": [{ "time_stamp": "desc" }], "size": 10 }' : 'SELECT * FROM …   (select text to run only that part)'}
       onkeydown={onkey}
       onkeyup={moveCaret}
       onclick={() => { closeSuggestions(); moveCaret(); }}
@@ -343,6 +364,10 @@
 </footer>
 
 <style>
+  .reqbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border-soft); background: var(--surface); }
+  .reqbar .method { flex: none; width: 84px; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--sunken); color: var(--accent-text); font-size: 12.5px; font-weight: 600; }
+  .reqbar .path { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--sunken); color: var(--text); font-size: 12.5px; }
+  .reqbar .path:focus, .reqbar .method:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
   .code { flex: 0 0 auto; display: flex; align-items: flex-start; height: 34vh; min-height: 80px; overflow: auto; background: var(--surface); }
   /* Straddles the border between the editor and the status bar, taking no room of its own. No drawn handle: the cursor
      turns into the resize arrows over it. */
