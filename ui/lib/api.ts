@@ -25,6 +25,8 @@ export interface Conn {
   user: string;
   database: string; // file path for SQLite
   srv?: boolean; // MongoDB: mongodb+srv:// (DNS seed list, e.g. Atlas). Neo4j: neo4j+s:// (TLS). OpenSearch, Druid, ClickHouse, Trino: https
+  tls?: '' | 'custom' | 'insecure'; // HTTP drivers over https: system CA (default), a custom CA file, or any certificate
+  ca_cert?: string; // PEM file path for tls = 'custom'
   last_used?: number | null; // unix seconds of the last successful open (set by Rust)
 }
 

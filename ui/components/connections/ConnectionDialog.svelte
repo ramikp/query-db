@@ -33,7 +33,10 @@
   let user = $state(init.seed?.user ?? '');
   let database = $state(init.seed?.database ?? '');
   let password = $state(init.prefill?.password ?? '');
-  let srv = $state(!!init.seed?.srv);
+  // https by default for the HTTP drivers (TLS mode "System CA"); everything else starts unencrypted
+  let srv = $state(init.seed ? !!init.seed.srv : HTTP_DRIVERS.includes(kindOf(init.preKind || 'PostgreSQL').driver ?? ''));
+  let tls = $state<'' | 'custom' | 'insecure'>(init.conn?.tls ?? '');
+  let caCert = $state(init.conn?.ca_cert ?? '');
   let status = $state({ text: '', cls: '' });
   let deleteArmed = $state(false);
   let busy = $state<'' | 'save' | 'connect' | 'test'>('');
@@ -79,6 +82,8 @@
     id: savedId, name: name.trim(), driver: k.driver ?? 'postgres', kind, tags: [...tags], folder: folder.trim(), // only kinds with a driver get here
     host: host.trim(), port: port.trim() || String(k.port ?? ''), user: user.trim() || k.user || '', database: database.trim(),
     srv: (mongo || neo || rest || kv || ms || ora || db2) && srv,
+    tls: rest && !hosted && srv ? tls : '',
+    ca_cert: rest && !hosted && srv && tls === 'custom' ? caCert.trim() : '',
   });
   // null = keep the stored password (edit mode, field left empty)
   const pw = () => (conn && !password ? null : password);
@@ -201,7 +206,30 @@
             <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : neo ? 'default: neo4j' : kv ? 'database number (default 0)' : ms ? 'optional (default: master)' : ora ? 'service name, e.g. FREEPDB1' : db2 ? 'database name, e.g. SAMPLE' : hosted?.db || (k.driver === 'trino' ? 'catalog.schema' : k.driver === 'clickhouse' ? 'default' : 'optional')} />
           </label>
           {/if}
-          {#if (rest || kv || ms || ora || db2) && !hosted}
+          {#if rest && !hosted}
+            <div class="row">
+              <span id="tls-label">TLS</span>
+              <div class="seg" role="radiogroup" aria-labelledby="tls-label">
+                {#each [['system', 'System CA'], ['custom', 'Custom CA'], ['insecure', 'Insecure'], ['off', 'Off']] as [v, label] (v)}
+                  <button type="button" role="radio" class:warn={v === 'insecure' || v === 'off'} aria-checked={(srv ? tls || 'system' : 'off') === v}
+                    onclick={() => { srv = v !== 'off'; tls = v === 'custom' || v === 'insecure' ? v : ''; }}>{label}</button>
+                {/each}
+              </div>
+            </div>
+            <small class="hint" class:err={!srv || tls === 'insecure'}>
+              {#if !srv}Traffic and the password are sent unencrypted. Only for local clusters.
+              {:else if tls === 'custom'}Trust certificates signed by your own CA (a .pem file).
+              {:else if tls === 'insecure'}The certificate isn't checked, so the server can't be verified. Use for testing only.
+              {:else}Verify the certificate against the operating system's trusted CAs.{/if}
+            </small>
+            {#if srv && tls === 'custom'}
+              <label class="row">
+                <span>CA Cert</span>
+                <input class="mono" bind:value={caCert} placeholder="C:\certs\ca.pem" />
+              </label>
+            {/if}
+          {/if}
+          {#if (kv || ms || ora || db2) && !hosted}
             <label class="row check"><span>{ms ? "Cert" : "TLS"}</span><input type="checkbox" bind:checked={srv} /> {db2 ? 'Use SSL' : ora ? 'Encrypted listener (tcps://)' : ms ? 'Trust the server certificate (local or self-signed servers)' : kv ? 'Use TLS (rediss://)' : 'Use https://'}</label>
           {/if}
           {#if neo}
@@ -228,11 +256,12 @@
     </div>
 
     <footer>
+      {#if status.text}<p class="status {status.cls} sel-text" role="status">{status.text}</p>{/if}
       {#if conn}
         <button type="button" class="ghost danger" onclick={remove}><Icon name="trash" size={14} />{deleteArmed ? 'Click again to delete' : 'Delete'}</button>
       {/if}
+      <span class="spacer"></span>
       <button type="button" class="ghost" disabled={!!busy} onclick={test}>{#if busy === 'test'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{:else}<Icon name="plug" size={14} />{/if}Test</button>
-      <p class="status {status.cls} sel-text" role="status">{status.text}</p>
       <button type="button" class="ghost" disabled={!!busy} onclick={() => save(false)}>{#if busy === 'save'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{:else}<Icon name="check" size={14} stroke={2.2} />{/if}Save</button>
       <button type="submit" class="primary" disabled={!!busy}>{#if busy === 'connect'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{:else}<Icon name="play" size={13} stroke={2.2} />{/if}Connect</button>
     </footer>
@@ -292,14 +321,24 @@
   .check { color: var(--text-2); font-size: 12.5px; cursor: pointer; }
   .check input { flex: none; width: 15px; height: 15px; margin: 0 -4px 0 0; accent-color: var(--accent); }
 
+  /* Segmented control: one pill track, the chosen segment raised; the risky ones turn red when chosen. */
+  .seg { flex: 1; display: flex; gap: 2px; margin: 6px 0; padding: 2px; border-radius: 9px; background: var(--sunken); }
+  .seg button { flex: 1; height: 28px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .seg button:hover:not([aria-checked='true']) { color: var(--text); }
+  .seg button[aria-checked='true'] { background: var(--surface); color: var(--text); font-weight: 500; box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.08); }
+  .seg button.warn[aria-checked='true'] { color: var(--danger); }
+  .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .hint { display: block; padding: 0 14px 10px; border-top: 1px solid var(--border-soft); padding-top: 8px; }
+
   .envs { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; }
   .envs .tag { height: 20px; border: 0; font-family: inherit; cursor: pointer; opacity: 0.6; }
   .envs .tag:hover { opacity: 1; }
   .envs .tag.on { opacity: 1; box-shadow: 0 0 0 1.5px var(--t); }
 
-  footer { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border-soft); }
-  /* Test result, beside the buttons; long driver errors wrap and scroll. */
-  .status { flex: 1; min-width: 0; max-height: 72px; overflow-y: auto; margin: 0; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+  footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border-soft); }
+  .spacer { flex: 1; }
+  /* Test result on its own line above the buttons; long driver errors wrap and scroll. */
+  .status { flex: 1 1 100%; min-width: 0; max-height: 72px; overflow-y: auto; margin: 0; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
   .status.ok { color: var(--ok); }
   .status.err { color: var(--danger); }
   .ghost, .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
