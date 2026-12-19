@@ -50,6 +50,7 @@ oracle = "0.6.3"
 # IBM Db2 over ODBC. The driver manager is built into the app on macOS and Linux (Windows has its own), so nothing needs installing but IBM's driver
 odbc-api = { version = "30", default-features = false }
 hdbconnect_async = "0.33.0"
+rsfbclient = { version = "0.30.0", default-features = false, features = ["pure_rust"] }
 
 # Windows only, already in the tree: title bar colours (window.rs)
 [target.'cfg(windows)'.dependencies]

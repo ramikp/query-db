@@ -10,6 +10,7 @@ mod neo4j;
 pub mod opensearch;
 mod db2;
 mod duckdb;
+mod firebird;
 mod hana;
 mod httpsql;
 mod sqlserver;
@@ -47,6 +48,8 @@ pub enum Db {
     Db2(db2::Db2),
     /// SAP HANA over its own protocol. See hana.rs.
     Hana(hana::Hana),
+    /// Firebird over its wire protocol. See firebird.rs.
+    Firebird(firebird::Firebird),
 }
 
 #[derive(Serialize, Default)]
@@ -143,6 +146,7 @@ impl Db {
                 Db::Neo(graph, db, opts.read_only)
             }
             "opensearch" => Db::Search(opensearch::connect(c, pw, opts.read_only, 9200, Some("")).await?),
+            "firebird" => Db::Firebird(firebird::connect(c, pw, database, opts.read_only).await?),
             "hana" => Db::Hana(hana::connect(c, pw, database, opts.read_only).await?),
             "db2" => Db::Db2(db2::connect(c, pw, database, opts.read_only).await?),
             "oracle" => Db::Oracle(oracle::connect(c, pw, database, opts.read_only).await?),
@@ -163,7 +167,7 @@ impl Db {
             Db::My(p) => p.close().await,
             Db::Lite(p) => p.close().await,
             Db::Mongo(c, _) => c.clone().shutdown().await,
-            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) | Db::Oracle(_) | Db::Db2(_) | Db::Hana(_) => {} // closes when dropped
+            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) | Db::Oracle(_) | Db::Db2(_) | Db::Hana(_) | Db::Firebird(_) => {} // closes when dropped
         }
     }
 
@@ -184,6 +188,7 @@ impl Db {
             Db::Oracle(o) => o.run(sql, limit).await?,
             Db::Db2(d) => d.run(sql, limit).await?,
             Db::Hana(h) => h.run(sql, limit).await?,
+            Db::Firebird(f) => f.run(sql, limit).await?,
             Db::Redis(k) => {
                 let mut g = k.command(sql).await?;
                 let n = g.rows.len();
@@ -261,6 +266,7 @@ impl Db {
             Db::Sql(_, f) => f.page(limit, offset),
             Db::Oracle(_) => oracle::PAGE(limit, offset),
             Db::Db2(_) => db2::page(limit, offset),
+            Db::Firebird(_) => firebird::PAGE(limit, offset),
             Db::Mssql(_) => format!("ORDER BY (SELECT NULL) OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY"),
             _ => format!("LIMIT {limit} OFFSET {offset}"),
         };
