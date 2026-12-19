@@ -54,7 +54,7 @@ export const KINDS: Kind[] = [
   K('IBM Db2', 'D2', 'blue', 'Relational', { driver: 'db2', port: 50000, user: 'db2inst1' }),
   K('TiDB', 'TI', 'red', 'Relational', { driver: 'mysql', logo: siTidb, port: 4000, user: 'root' }),
   K('YugabyteDB', 'YB', 'orange', 'Relational', { driver: 'postgres', port: 5433, user: 'yugabyte' }),
-  K('Firebird', 'FB', 'orange', 'Relational', { port: 3050 }),
+  K('Firebird', 'FB', 'orange', 'Relational', { driver: 'firebird', port: 3050, user: 'SYSDBA' }),
   K('SAP HANA', 'HA', 'blue', 'Relational', { driver: 'hana', logo: siSap, port: 30015, user: 'SYSTEM' }),
 
   K('ClickHouse', 'CH', 'yellow', 'Analytics', { driver: 'clickhouse', logo: siClickhouse, port: 8123, user: 'default' }),
@@ -147,6 +147,7 @@ export function urlExample(k: Kind): string | null {
     case 'mysql': return `${k.label === 'MariaDB' ? 'mariadb' : 'mysql'}://${k.user || 'user'}:pass@host${p}/db`;
     case 'mongodb': return 'mongodb+srv://user:pass@cluster0.ab1cd.mongodb.net/db';
     case 'neo4j': return `neo4j+s://${k.user || 'neo4j'}:pass@host${p}`;
+    case 'firebird': return `firebird://${k.user || 'SYSDBA'}:pass@host${p}/employee`;
     case 'hana': return `hdbsql://${k.user || 'user'}:pass@host${p}`;
     case 'db2': return `db2://${k.user || 'user'}:pass@host${p}/database`;
     case 'oracle': return `oracle://${k.user || 'user'}:pass@host${p}/service`;
@@ -179,7 +180,7 @@ const HOSTED: [RegExp, string][] = [
 ];
 const SCHEMES: Record<string, string> = {
   postgres: 'PostgreSQL', postgresql: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', mongodb: 'MongoDB', 'mongodb+srv': 'MongoDB',
-  redis: 'Redis', rediss: 'Redis', sqlserver: 'SQL Server', mssql: 'SQL Server', oracle: 'Oracle', db2: 'IBM Db2', hdbsql: 'SAP HANA', hdbsqls: 'SAP HANA',
+  redis: 'Redis', rediss: 'Redis', sqlserver: 'SQL Server', mssql: 'SQL Server', oracle: 'Oracle', db2: 'IBM Db2', firebird: 'Firebird', hdbsql: 'SAP HANA', hdbsqls: 'SAP HANA',
   neo4j: 'Neo4j', 'neo4j+s': 'Neo4j', bolt: 'Neo4j', 'bolt+s': 'Neo4j',
 };
 

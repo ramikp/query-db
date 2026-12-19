@@ -6,6 +6,7 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ### Added
 
+- Firebird: browse and edit like any SQL database (Firebird 3 or newer), over the pure-Rust rsfbclient driver (no fbclient library needed). The Database field is the path or alias on the server. Read-only connections use a read-only transaction.
 - SAP HANA: browse and edit like any SQL database, over the pure-Rust hdbconnect driver (nothing to install). Tick TLS for HANA Cloud (port 443). Read-only connections refuse writes and roll back.
 - IBM Db2: browse and edit like any SQL database (LUW). QueryDB includes the ODBC driver manager; you only need IBM's free "Data Server Driver for ODBC and CLI" (clidriver), unpacked to ~/clidriver or named by DB2_CLI_DRIVER_INSTALL_PATH. Db2 has no read-only switch, so read-only connections refuse writes and roll back.
 - Oracle: browse and edit like any SQL database. Needs Oracle Instant Client (the free Basic or Basic Light download) installed on the machine; QueryDB says so if it is missing. Connect with a service name such as FREEPDB1.

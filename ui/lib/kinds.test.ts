@@ -56,12 +56,17 @@ test('mongodb and mongodb+srv (Atlas)', () => {
 test('rejects what it does not understand', () => {
   expect(parseUrl('')).toBeNull();
   expect(parseUrl('hello')).toBeNull();
-  expect(parseUrl('firebird://localhost:3050')).toBeNull();
+  expect(parseUrl('cassandra://localhost:9042')).toBeNull();
 });
 
 test('reads SQL Server URLs', () => {
   expect(parseUrl('sqlserver://sa:pw@db.local:1433/shop')).toMatchObject({ kind: 'SQL Server', host: 'db.local', port: '1433', user: 'sa', database: 'shop' });
   expect(parseUrl('sqlserver://me@x:pw@acme.database.windows.net/app')?.kind).toBe('Azure SQL');
+});
+
+test('reads Firebird URLs', () => {
+  expect(parseUrl('firebird://SYSDBA:pw@db.local:3050/employee')).toMatchObject({ kind: 'Firebird', host: 'db.local', port: '3050', user: 'SYSDBA', database: 'employee' });
+  expect(parseUrl('firebird://u:p@db.local//var/lib/firebird/data/x.fdb')?.database).toBe('/var/lib/firebird/data/x.fdb');
 });
 
 test('reads HANA URLs', () => {

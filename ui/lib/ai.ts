@@ -9,6 +9,7 @@ const LANGUAGE: Record<Driver, string> = {
   sqlite: 'SQLite SQL',
   duckdb: 'DuckDB SQL',
   mssql: 'Microsoft SQL Server T-SQL',
+  firebird: 'Firebird SQL (one statement, no trailing semicolon)',
   hana: 'SAP HANA SQL (one statement, no trailing semicolon)',
   db2: 'IBM Db2 SQL (one statement, no trailing semicolon)',
   oracle: 'Oracle SQL (one statement, no trailing semicolon)',
