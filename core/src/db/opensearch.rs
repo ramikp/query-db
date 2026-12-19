@@ -17,7 +17,7 @@ pub struct Search {
 }
 
 /// Connects (GET /) and returns the client plus the cluster version.
-/// `srv` means https. Certificates are verified, so a self-signed demo cluster needs its CA trusted by the OS.
+/// `srv` means https. Certificates are verified against the system CAs unless `tls` says "custom" (trust `ca_cert`) or "insecure".
 /// `default_port` and `ping` (a GET path, if the service has one) let httpsql.rs share this client.
 pub async fn connect(c: &Conn, pw: &str, read_only: bool, default_port: u16, ping: Option<&str>) -> Result<Search, String> {
     let _ = rustls::crypto::ring::default_provider().install_default(); // Err: already installed
@@ -27,8 +27,19 @@ pub async fn connect(c: &Conn, pw: &str, read_only: bool, default_port: u16, pin
     };
     // hosted services: always https, and the password is an API token
     let token = matches!(c.driver.as_str(), "turso" | "d1" | "databricks" | "snowflake");
+    let mut b = reqwest::Client::builder().user_agent("QueryDB").connect_timeout(Duration::from_secs(10)).timeout(Duration::from_secs(60));
+    if c.srv && !token {
+        match c.tls.as_str() {
+            "insecure" => b = b.danger_accept_invalid_certs(true),
+            "custom" => {
+                let pem = std::fs::read(c.ca_cert.trim()).map_err(|e| format!("Can't read the CA certificate {}: {e}", c.ca_cert.trim()))?;
+                b = b.add_root_certificate(reqwest::Certificate::from_pem(&pem).map_err(|e| format!("Not a PEM certificate: {e}"))?);
+            }
+            _ => {}
+        }
+    }
     let s = Search {
-        http: reqwest::Client::builder().user_agent("QueryDB").connect_timeout(Duration::from_secs(10)).timeout(Duration::from_secs(60)).build().map_err(err)?,
+        http: b.build().map_err(err)?,
         base: if c.driver == "d1" { "https://api.cloudflare.com".into() } else { format!("{}://{host}:{}", if c.srv || token { "https" } else { "http" }, port(&c.port, default_port)) },
         // Trino names the user in a header; over plain http it refuses a password, so send one only when there is one
         auth: (!token && !c.user.is_empty() && (c.driver != "trino" || !pw.is_empty())).then(|| (c.user.clone(), pw.to_string())),
@@ -60,7 +71,7 @@ impl Search {
         if !body.is_empty() {
             req = req.header("content-type", "application/json").body(body.to_string());
         }
-        let res = req.send().await.map_err(|e| if e.is_connect() { format!("Nothing answered at {}: {e}", self.base) } else { err(e) })?;
+        let res = req.send().await.map_err(|e| self.failed(&e))?;
         let (ok, text) = (res.status().is_success(), res.text().await.map_err(err)?);
         let v: Value = serde_json::from_str(&text).unwrap_or_else(|_| Value::String(text.clone()));
         if ok {
@@ -68,6 +79,24 @@ impl Search {
         }
         let reason = v["error"]["reason"].as_str().or(v["error"].as_str()).or(v["errorMessage"].as_str()).or(v["errors"][0]["message"].as_str()).or(v["message"].as_str());
         Err(reason.map(String::from).unwrap_or(text))
+    }
+
+    /// reqwest's own text hides the cause ("error sending request"), so spell out the chain and point at TLS when that is the reason.
+    fn failed(&self, e: &reqwest::Error) -> String {
+        let mut text = e.to_string();
+        let mut src = std::error::Error::source(e);
+        while let Some(s) = src {
+            text.push_str(&format!(": {s}"));
+            src = s.source();
+        }
+        let lower = text.to_lowercase();
+        if self.base.starts_with("https") && (lower.contains("certificate") || lower.contains("handshake") || lower.contains("tls") || lower.contains("unknownissuer")) {
+            format!("The TLS certificate of {} was rejected ({text}). For a self-signed server set TLS to Custom CA or Insecure.", self.base)
+        } else if e.is_connect() {
+            format!("Nothing answered at {}: {text}", self.base)
+        } else {
+            err(e)
+        }
     }
 
     pub(super) fn read_only(&self) -> bool {

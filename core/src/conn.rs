@@ -29,6 +29,10 @@ pub struct Conn {
     #[serde(default)]
     pub srv: bool, // MongoDB: mongodb+srv:// (DNS seed list, e.g. Atlas). Neo4j: neo4j+s:// (TLS). OpenSearch: https
     #[serde(default)]
+    pub tls: String, // HTTP drivers over https: "" = system CA, "custom" = trust `ca_cert`, "insecure" = accept any certificate
+    #[serde(default)]
+    pub ca_cert: String, // path to a PEM file, for tls = "custom"
+    #[serde(default)]
     pub last_used: Option<u64>, // unix seconds of the last successful open, for "Recent"
 }
 
