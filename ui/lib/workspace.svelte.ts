@@ -115,6 +115,7 @@ class Workspace {
   pickingDb = $state(false); // Open database dialog
   histOpen = $state(localStorage.getItem('querydb.history') === 'open'); // docked panel: stays open across connections and launches
   dropping = $state<Obj | null>(null);
+  truncating = $state<Obj | null>(null);
   // Focus requests: the editor / find box focus themselves when these change.
   pending = $state(0); // requests in flight: the progress line under the tabs shows while > 0
   status = $state(''); // shown in the path bar instead of the path while opening / refreshing
@@ -169,7 +170,7 @@ class Workspace {
   open(conn: Conn) {
     if (this.conn) this.#kept.set(this.conn.id, this.snapshot());
     this.#gen++;
-    const panels = { status: '', showInfo: false, pickingDb: false, dropping: null, findTick: 0, locking: false };
+    const panels = { status: '', showInfo: false, pickingDb: false, dropping: null, truncating: null, findTick: 0, locking: false };
     const kept = this.#kept.get(conn.id);
     if (kept) {
       const { queryNo, ...rest } = kept;
@@ -396,6 +397,11 @@ class Workspace {
   dropped = (name: string) => {
     for (const t of this.tabs.filter((t) => t.type === 'table' && t.name === name)) this.closeTab(t.id);
     this.loadObjects();
+  };
+
+  /** After a truncate: its open tabs show the empty table. */
+  truncated = (name: string) => {
+    for (const t of this.tabs) if (t.type === 'table' && t.name === name) loadTable(t);
   };
 
   /** The columns a new table starts with: an id key and one column with the default type. */

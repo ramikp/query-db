@@ -270,7 +270,8 @@ impl Db {
             Db::Mssql(_) => format!("ORDER BY (SELECT NULL) OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY"),
             _ => format!("LIMIT {limit} OFFSET {offset}"),
         };
-        let grid = self.query(&format!("SELECT * FROM {t} {paging}")).await?;
+        let mut grid = self.query(&format!("SELECT * FROM {t} {paging}")).await?;
+        grid.affected = 0; // a read changes nothing; SQLite would repeat the count of the last write (after a truncate: "8 rows affected")
         let total = if offset == 0 { self.scalar(&format!("SELECT COUNT(*) FROM {t}")).await } else { None };
         Ok((grid, total))
     }

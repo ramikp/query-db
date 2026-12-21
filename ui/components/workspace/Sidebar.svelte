@@ -96,7 +96,8 @@
   {@const o = ctx.obj}
   <div class="menu ctx" role="menu" aria-label={o.name} style:left="{ctx.x}px" style:top="{ctx.y}px">
     <div class="menu-title ellipsis">{o.name}</div>
-    <button role="menuitem" onclick={() => { ws.pick(o, true); ctx = null; }}><Icon name="table" size={14} />Open in tab</button>
+    <button role="menuitem" onclick={() => { ws.pick(o, true); ctx = null; }}><Icon name="open" size={14} />Open in tab</button>
+    {#if !ws.browse && o.kind !== 'view' && o.kind !== 'function'}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.truncating = o; ctx = null; }}><Icon name="eraser" size={14} />Truncate {o.kind}…</button>{/if}
     {#if !ws.browse}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}><Icon name="trash" size={14} />Drop {o.kind}…</button>{/if}
   </div>
 {/if}

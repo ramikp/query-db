@@ -316,7 +316,7 @@
     <div class="skel" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   {:else if !grid.rows.length && !mine?.added.length && (!names.length || grid.affected)}
     <div class="empty">
-      {#if grid.affected}
+      {#if grid.affected && !table}
         <b>{grid.affected} row{grid.affected === 1 ? '' : 's'} affected</b>
       {:else}
         <NoRows /><b>No rows</b><span>{table ? 'This table is empty.' : 'The query returned no rows.'}</span>

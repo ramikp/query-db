@@ -19,6 +19,7 @@
   import ConnectionsDialog from '../components/workspace/ConnectionsDialog.svelte';
   import DatabaseDialog from '../components/workspace/DatabaseDialog.svelte';
   import DropDialog from '../components/workspace/DropDialog.svelte';
+  import TruncateDialog from '../components/workspace/TruncateDialog.svelte';
   import EmptyState from '../components/workspace/EmptyState.svelte';
   import HistoryPanel from '../components/workspace/HistoryPanel.svelte';
   import InfoDialog from '../components/workspace/InfoDialog.svelte';
@@ -201,6 +202,11 @@
 {/if}
 {#if ws.pickingDb}<DatabaseDialog onclose={() => (ws.pickingDb = false)} />{/if}
 
+
+{#if ws.truncating}
+  {@const d = ws.truncating}
+  <TruncateDialog driver={conn.driver} kind={d.kind} name={d.name} onclose={() => (ws.truncating = null)} ondone={() => ws.truncated(d.name)} />
+{/if}
 
 {#if ws.dropping}
   {@const d = ws.dropping}

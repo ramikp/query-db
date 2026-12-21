@@ -1,9 +1,9 @@
 // The AI panel's state: server settings (localStorage; the key is in the OS password store) and the saved
-// conversations of each connection (ai-chats.ts). Only names, types, indexes, your question, the
-// current query and (for Fix) its error are sent. Never rows.
-import { mentionedFirst, parts, systemPrompt, type Table } from './ai';
+// conversations of each connection (ai-chats.ts). Names, types, indexes, your question, the current query and
+// (for Fix) its error are sent. So are the first rows of what the assistant's own read queries return, unless "Share rows" is off.
+import { canUseTools, isRead, mentionedFirst, parts, systemPrompt, TOOLS, type Table } from './ai';
 import { clearChats, loadChats, newest, storeChats, title, type Chat, type Step } from './ai-chats';
-import { api, errMsg } from './api';
+import { api, errMsg, toCsv, type AiMessage } from './api';
 import { ws } from './workspace.svelte';
 
 export type Action = 'explain' | 'optimize' | 'fix';
@@ -23,6 +23,7 @@ export const ai = $state({
   full: false, // the panel covers the sidebar and tabs
   url: localStorage.getItem('querydb.ai.url') ?? DEFAULT_URL,
   model: localStorage.getItem('querydb.ai.model') ?? '',
+  rows: localStorage.getItem('querydb.ai.rows') !== '0', // result rows may go to the model
   lists: {} as Record<string, Chat[]>, // per connection, filled on first change
   current: {} as Record<string, string>, // the open conversation per connection; '' = a new one, unset = the latest
   busy: false,
@@ -68,24 +69,26 @@ export function deleteChat(id: string) {
   persist(conn);
 }
 
-export async function saveSettings(url: string, model: string, key: string) {
+export async function saveSettings(url: string, model: string, key: string, rows: boolean) {
   if (key) {
     await api.aiSetKey(url, key);
     localStorage.setItem('querydb.ai.keys', JSON.stringify([...new Set([...keyUrls(), url])]));
   }
   ai.url = url;
   ai.model = model;
+  ai.rows = rows;
   ai.err = '';
   localStorage.setItem('querydb.ai.url', url);
   localStorage.setItem('querydb.ai.model', model);
+  localStorage.setItem('querydb.ai.rows', rows ? '1' : '0');
 }
 
 /** Forgets the server, model, saved keys and every connection's conversations. `urls`: more addresses that may hold a key. */
 export async function resetAll(urls: string[]) {
   for (const url of new Set([...keyUrls(), ...urls, ai.url])) await api.aiSetKey(url, ''); // first: if it fails, nothing else is lost
   clearChats();
-  for (const k of ['url', 'model', 'keys']) localStorage.removeItem(`querydb.ai.${k}`);
-  Object.assign(ai, { url: DEFAULT_URL, model: '', lists: {}, current: {}, steps: [], err: '' });
+  for (const k of ['url', 'model', 'keys', 'rows']) localStorage.removeItem(`querydb.ai.${k}`);
+  Object.assign(ai, { url: DEFAULT_URL, model: '', rows: true, lists: {}, current: {}, steps: [], err: '' });
 }
 
 // Columns already read, forgotten when the sidebar list is reloaded (refresh, other database or schema).
@@ -126,6 +129,90 @@ async function schema(text: string, withIndexes: boolean, asked: string) {
   return { all, tables };
 }
 
+// CSV files the assistant made (or that a reopened chat remakes), by query text. They wait in memory until Download.
+export type File = { busy?: boolean; csv?: string; rows?: number; err?: string; saved?: string };
+export const files = $state<Record<string, File>>({});
+
+/** Runs `sql` without a limit and keeps the CSV. Once per query: closing and reopening the app makes it again. */
+export function prepare(sql: string): Promise<void> {
+  if (files[sql] && !files[sql].err) return Promise.resolve(); // a failed one tries again
+  files[sql] = { busy: true };
+  const f = files[sql];
+  return api.runQuery(sql, 0).then(
+    (p) => { f.csv = toCsv(p.grid); f.rows = p.grid.rows.length; f.busy = false; },
+    (e) => { f.err = errMsg(e); f.busy = false; },
+  );
+}
+
+const MAX_ROUNDS = 5; // model calls per question; the last one has no tools, so it must answer
+const MAX_ROWS = 30; // rows of a result the model sees
+const MAX_CELL = 200;
+const REFUSED = 'Refused: only one plain read query (SELECT, WITH, SHOW, EXPLAIN, DESCRIBE, VALUES) can be run here. For anything else, show the SQL in a code block and let the user run it.';
+// Servers that rejected `tools`, by url and model: they get the plain flow without trying again.
+const noTools = new Set<string>();
+
+/** Runs one tool call for the model. Returns what the model reads, and the step to show. */
+async function runTool(name: string, args: string, exports: string[], hist: typeof ws.hist): Promise<{ out: string; step: Step }> {
+  let sql = '';
+  try { sql = String(JSON.parse(args).sql ?? '').trim(); } catch { /* reported below */ }
+  const shown = name === 'export_csv' ? 'CSV export' : 'Query';
+  if (!sql) return { out: 'Error: this tool needs {"sql": "..."}.', step: { label: `${shown} skipped`, detail: 'No query given' } };
+  if (!isRead(sql)) return { out: REFUSED, step: { label: `${shown} refused`, detail: `${sql}\n\nNot a single plain read query.` } };
+  try {
+    if (name === 'export_csv') {
+      await prepare(sql);
+      if (!files[sql]?.csv) throw new Error(files[sql]?.err ?? 'The export failed.');
+      const n = files[sql].rows ?? 0;
+      if (!exports.includes(sql)) exports.push(sql);
+      return { out: `Done. The file has ${n} row${n === 1 ? '' : 's'}; the user sees a Download button.`, step: { label: `Made CSV · ${n.toLocaleString()} row${n === 1 ? '' : 's'}`, detail: sql } };
+    }
+    const p = await api.runQuery(sql, MAX_ROWS);
+    hist.remember(sql, true, `${p.total ?? p.grid.rows.length} rows`, p.ms, 'Assistant');
+    const count = p.total ?? String(p.grid.rows.length);
+    const cut = (v: string | null) => (v && v.length > MAX_CELL ? `${v.slice(0, MAX_CELL)}…` : v);
+    const result = ai.rows
+      ? { columns: p.grid.columns, rows: p.grid.rows.map((r) => r.map(cut)), rowCount: count, note: p.total ? `Only the first ${p.grid.rows.length} rows are shown.` : undefined }
+      : { columns: p.grid.columns, rowCount: count, note: 'The user keeps result rows private, so none are shown.' };
+    return { out: JSON.stringify(result), step: { label: `Ran query · ${count} row${count === '1' ? '' : 's'}`, detail: sql } };
+  } catch (e) {
+    if (name !== 'export_csv') hist.remember(sql, false, errMsg(e).split('\n')[0], undefined, 'Assistant');
+    return { out: `Error: ${errMsg(e)}`, step: { label: `${shown} failed`, detail: `${sql}\n\n${errMsg(e)}` } };
+  }
+}
+
+/** The tool-calling flow. Returns null if the server doesn't take `tools`, so the plain flow can answer instead. */
+async function withTools(system: string, history: { role: string; content: string }[], asked: string): Promise<{ text: string; exports: string[] } | null> {
+  const msgs: object[] = [{ role: 'system', content: system }, ...history];
+  const exports: string[] = [];
+  const hist = ws.hist; // the connection the queries run on
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    ai.steps.push({ label: 'Thinking' });
+    let m: AiMessage;
+    try {
+      m = await api.aiChat(ai.url, ai.model, msgs, round < MAX_ROUNDS - 1 ? TOOLS : undefined);
+    } catch (e) {
+      if (round === 0 && /tool|function/i.test(errMsg(e))) {
+        noTools.add(ai.url + ai.model);
+        ai.steps.pop();
+        return null;
+      }
+      throw e;
+    }
+    ai.steps[ai.steps.length - 1] = { label: `Asked ${ai.model}`, detail: ai.url };
+    const calls = m.tool_calls ?? [];
+    if (!calls.length) return { text: m.content ?? '', exports };
+    msgs.push({ role: 'assistant', content: m.content, tool_calls: calls });
+    for (const c of calls) {
+      if (at() !== asked) throw new Error('The connection changed. Ask again.'); // queries go to the current one
+      ai.steps.push({ label: c.function.name === 'export_csv' ? 'Making a CSV file' : 'Running a query' });
+      const { out, step } = await runTool(c.function.name, c.function.arguments, exports, hist);
+      ai.steps[ai.steps.length - 1] = step;
+      msgs.push({ role: 'tool', tool_call_id: c.id, content: out });
+    }
+  }
+  return { text: '', exports }; // not reached: the last round has no tools
+}
+
 /** Sends a typed question, or one of the actions on the current query. Returns false if nothing was added to the chat. */
 export async function send(question: string, action?: Action): Promise<boolean> {
   const q = ws.cur;
@@ -154,12 +241,22 @@ export async function send(question: string, action?: Action): Promise<boolean> 
   ai.err = '';
   try {
     const { all, tables } = await ws.track(schema(content, action === 'optimize', asked));
-    ai.steps.push({ label: 'Thinking' });
     const history = chat.msgs.slice(-9).map(({ role, content }) => ({ role, content }));
-    const reply = await api.aiChat(ai.url, ai.model, [{ role: 'system', content: systemPrompt(ws.conn.driver, all, tables) }, ...history]);
-    ai.steps[ai.steps.length - 1] = { label: `Asked ${ai.model}`, detail: ai.url };
+    const driver = ws.conn.driver;
+    let answer: { text: string; exports?: string[] } | null = null;
+    if (canUseTools(driver) && !noTools.has(ai.url + ai.model)) {
+      answer = await ws.track(withTools(systemPrompt(driver, all, tables, true, ai.rows), history, asked));
+    }
+    if (!answer) {
+      ai.steps.push({ label: 'Thinking' });
+      const reply = await api.aiChat(ai.url, ai.model, [{ role: 'system', content: systemPrompt(driver, all, tables) }, ...history]);
+      ai.steps[ai.steps.length - 1] = { label: `Asked ${ai.model}`, detail: ai.url };
+      answer = { text: reply.content ?? '' };
+    }
+    const { exports } = answer;
+    const reply = answer.text.trim() || (exports?.length ? 'The file is ready.' : 'The model sent no answer. Try asking again.');
     const work = { ms: Math.round(performance.now() - started), steps: $state.snapshot(ai.steps) };
-    chat.msgs.push({ role: 'assistant', content: reply, show: reply, work });
+    chat.msgs.push({ role: 'assistant', content: reply, show: reply, work, ...(exports && { exports }) });
     chat.at = Math.floor(Date.now() / 1000);
     persist(conn);
     return true;

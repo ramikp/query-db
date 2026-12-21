@@ -2,8 +2,9 @@
 import { getItem, removeItem, removePrefix, setItem } from './store';
 
 export type Step = { label: string; detail?: string };
-// content: what's sent; show: what you see; work: how a reply was made (shown above it, never sent back)
-export type Msg = { role: 'user' | 'assistant'; content: string; show: string; work?: { ms: number; steps: Step[] } };
+// content: what's sent; show: what you see; work: how a reply was made (shown above it, never sent back);
+// exports: queries the assistant made CSV files of (set only on tool-calling replies; older replies guess from the question)
+export type Msg = { role: 'user' | 'assistant'; content: string; show: string; work?: { ms: number; steps: Step[] }; exports?: string[] };
 export type Chat = { id: string; title: string; at: number; db: string; msgs: Msg[]; pinned?: boolean }; // at: unix seconds of the last message
 
 const KEEP = 50; // ponytail: per connection, the 50 most recent besides the pinned ones

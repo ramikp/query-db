@@ -1,7 +1,7 @@
 <script lang="ts">
   // The AI panel, docked like History: saved conversations, asking in plain words, and explain / optimize / fix
   // for the current query. Queries in replies go to the editor, or run here when you press Run.
-  import { ai, chats, deleteChat, openChat, resetAll, saveSettings, selectChat, send, target, togglePin, type Action } from '../../lib/ai.svelte';
+  import { ai, chats, deleteChat, files, openChat, prepare, resetAll, saveSettings, selectChat, send, target, togglePin, type Action } from '../../lib/ai.svelte';
   import { untrack } from 'svelte';
   import { newest, type Chat, type Step } from '../../lib/ai-chats';
   import { format, parts } from '../../lib/ai';
@@ -54,24 +54,16 @@
   let url = $state(ai.url);
   let model = $state(ai.model);
   let key = $state('');
+  let rows = $state(ai.rows);
   let note = $state('');
   const provider = $derived(SERVERS.find((v) => v.url === url.trim())); // of the form being filled
   let copied = $state('');
   // Results of queries run from a reply, by query text. `sure`: a write is waiting for a second click.
   let runs = $state<Record<string, { busy?: boolean; sure?: boolean; err?: string; note?: string; page?: Page }>>({});
   const READS = /^\s*(select|with|show|explain|describe|desc|pragma|values)\b/i; // ponytail: a guess; the core's read-only lock is the real guard
-  // Files made for "export / download" questions, by query text: the CSV waits in memory until you press Download.
+  // Replies from before tool calling have no list of files, so an "export / download" question is how we tell. The CSV
+  // itself waits in memory (ai.svelte.ts) until you press Download.
   const WANTS_FILE = /\b(export|download|csv)\b/i;
-  let files = $state<Record<string, { busy?: boolean; csv?: string; rows?: number; err?: string; saved?: string }>>({});
-  function prepare(text: string) {
-    if (files[text]) return; // once; closing and reopening the chat makes it again
-    files[text] = { busy: true };
-    const f = files[text];
-    api.runQuery(text, 0).then(
-      (p) => { f.csv = toCsv(p.grid); f.rows = p.grid.rows.length; f.busy = false; },
-      (e) => { f.err = errMsg(e); f.busy = false; },
-    );
-  }
   async function download(text: string) {
     const f = files[text];
     if (!f?.csv) return;
@@ -188,6 +180,7 @@
     await resetAll(SERVERS.map((v) => v.url));
     url = ai.url;
     model = key = note = draft = '';
+    rows = true;
     setup = listing = ai.full = false;
   }
 
@@ -200,7 +193,7 @@
   async function save(ev: SubmitEvent) {
     ev.preventDefault();
     try {
-      await saveSettings(url.trim(), model.trim(), key.trim());
+      await saveSettings(url.trim(), model.trim(), key.trim(), rows);
       key = note = '';
       setup = false;
     } catch (e) {
@@ -254,6 +247,17 @@
   </details>
 {/snippet}
 
+<!-- A CSV the assistant made: the file waits in memory, Download saves it. -->
+{#snippet fileCard(text: string)}
+  {@const f = files[text]}
+  <div class="file" {@attach () => void prepare(text)}>
+    <Icon name="download" size={16} />
+    <span class="mono ellipsis">{exportName(text, ws.dbName ?? ws.conn.name)}.csv<small>{f?.err ? f.err : f?.busy || !f ? 'Preparing…' : `${f.rows?.toLocaleString()} row${f.rows === 1 ? '' : 's'}${f.saved ? ` · saved as ${f.saved}` : ''}`}</small></span>
+    <button class="text" disabled={!f?.csv} onclick={() => download(text)}><Icon name={f?.busy || !f ? 'loader' : 'download'} size={12} class={f?.busy || !f ? 'spin' : ''} />Download</button>
+  </div>
+  <details class="sqlview"><summary>Query</summary><pre class="mono sel-text">{@html highlight(text)}</pre></details>
+{/snippet}
+
 {#snippet conversations()}
   {#each groups as g (g.name)}
     <details class="group" open>
@@ -282,7 +286,7 @@
   <div class="head">
     {#if setup}
       <!-- back to where you came from: the connect screen, the list or the chat -->
-      <button class="icon" onclick={() => { setup = false; url = ai.url; model = ai.model; key = note = ''; }} aria-label="Back" data-tip="Back" data-tip-pos="start"><Icon name="back" /></button>
+      <button class="icon" onclick={() => { setup = false; url = ai.url; model = ai.model; rows = ai.rows; key = note = ''; }} aria-label="Back" data-tip="Back" data-tip-pos="start"><Icon name="back" /></button>
     {:else if !ai.full && ai.model}<button class="icon" class:on={listing && !setup} aria-pressed={listing && !setup} onclick={() => { listing = setup || !listing; setup = false; }} aria-label="Conversations" data-tip="Conversations" data-tip-pos="start"><Icon name="history" /></button>{/if}
     <b class="ellipsis">{setup ? 'AI settings' : !ai.model ? 'AI assistant' : listing && !ai.full ? 'Conversations' : (chat?.title ?? 'New conversation')}</b>
     {#if !ai.full && ai.model}<button class="icon" disabled={ai.busy} onclick={() => open('')} aria-label="New conversation" data-tip="New conversation" data-tip-pos="end"><Icon name="plus" /></button>{/if}
@@ -325,10 +329,11 @@
           <small>{checking ? 'Asking the server for its models…' : isLocal(url) ? 'Start the server to choose from a list' : 'Add your key to choose from a list'}</small>
         {/if}
       </label>
+      <label class="check"><input type="checkbox" bind:checked={rows} /><span>Share result rows with the assistant<small>It runs read queries itself and reads the first 30 rows to answer. Off: it only learns column names and row counts.</small></span></label>
       {#if note}<p class="bad" role="alert">{note}</p>{/if}
       <button type="submit" class="save">{ai.model ? 'Save' : 'Connect'}</button>
       {#if !isLocal(url) && ai.model && url === ai.url}<button type="button" class="text" onclick={forget}>Remove saved key</button>{/if}
-      <p class="private"><Icon name="lock" size={14} /><span>Sends names, column types, indexes, your question and query, and for Fix its error. Never table rows.</span></p>
+      <p class="private"><Icon name="lock" size={14} /><span>Sends names, column types, indexes, your question and query, and for Fix its error. {rows ? 'Also the first rows of the read queries the assistant runs.' : 'Never table rows.'}</span></p>
       {#if ai.model}
         <div class="reset">
           <span><b>Reset all</b><small>Server, model, API keys and every conversation</small></span>
@@ -361,20 +366,14 @@
         {#if m.role === 'user'}
           <p class="you sel-text">{m.show}</p>
         {:else}
-          {@const want = WANTS_FILE.test(chat?.msgs[i - 1]?.show ?? '')}
+          {@const want = m.exports === undefined && WANTS_FILE.test(chat?.msgs[i - 1]?.show ?? '')}
           <div class="reply">
             {#if m.work}{@render activity(m.work.steps, m.work.ms)}{/if}
             <div>
               {#each parts(m.show) as p, j (j)}
                 {@const r = runs[p.text]}
                 {#if p.code && want && READS.test(p.text)}
-                  {@const f = files[p.text]}
-                  <div class="file" {@attach () => prepare(p.text)}>
-                    <Icon name="download" size={16} />
-                    <span class="mono ellipsis">{exportName(p.text, ws.dbName ?? ws.conn.name)}.csv<small>{f?.err ? f.err : f?.busy || !f ? 'Preparing…' : `${f.rows?.toLocaleString()} row${f.rows === 1 ? '' : 's'}${f.saved ? ` · saved as ${f.saved}` : ''}`}</small></span>
-                    <button class="text" disabled={!f?.csv} onclick={() => download(p.text)}><Icon name={f?.busy || !f ? 'loader' : 'download'} size={12} class={f?.busy || !f ? 'spin' : ''} />Download</button>
-                  </div>
-                  <details class="sqlview"><summary>Query</summary><pre class="mono sel-text">{@html highlight(p.text)}</pre></details>
+                  {@render fileCard(p.text)}
                 {:else if p.code}
                   <div class="code">
                     <div>
@@ -404,6 +403,7 @@
                   <div class="md sel-text">{@html format(p.text)}</div>
                 {/if}
               {/each}
+              {#each m.exports ?? [] as text (text)}{@render fileCard(text)}{/each}
             </div>
           </div>
         {/if}
@@ -416,7 +416,7 @@
           <div class="ideas">
             {#each SUGGESTIONS as s (s)}<button disabled={ai.busy} onclick={() => submit(s)}>{s}<Icon name="send" size={13} /></button>{/each}
           </div>
-          <p class="note">It sees names and column types, never your rows. Nothing runs until you press Run.</p>
+          <p class="note">{ai.rows ? 'It sees names and column types, and the first rows of the read queries it runs.' : 'It sees names and column types, never your rows.'} It never changes data: statements that write are left for you to run.</p>
         </div>
       {/each}
       {#if ai.busy}
@@ -440,7 +440,7 @@
       <textarea bind:this={box} bind:value={draft} onkeydown={onkey} rows="1" aria-label="Question" placeholder="Ask about this database…"></textarea>
       <button class="go" disabled={ai.busy || !draft.trim()} onclick={() => submit()} aria-label="Send"><Icon name="send" stroke={2.4} /></button>
     </div>
-    <p class="cloud ellipsis">{ai.model || 'No model set'} · {local ? 'runs on this computer' : `sends schema and query to ${ai.url.replace(/^\w+:\/\/([^/]+).*/, '$1')}`}</p>
+    <p class="cloud ellipsis">{ai.model || 'No model set'} · {local ? 'runs on this computer' : `sends schema${ai.rows ? ', query and result rows' : ' and query'} to ${ai.url.replace(/^\w+:\/\/([^/]+).*/, '$1')}`}</p>
   </div>
   {/if}
   </div>
@@ -491,7 +491,10 @@
   .setup label { display: flex; flex-direction: column; gap: 6px; color: var(--text); font-size: 12.5px; font-weight: 500; }
   .setup label small { color: var(--text-3); font-size: 11px; font-weight: 400; }
   .setup label small.ok { color: var(--ok); }
-  .setup input, .setup select { height: 36px; min-width: 0; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 400; outline: none; }
+  .setup label.check { flex-direction: row; align-items: flex-start; gap: 10px; }
+  .setup label.check input { flex: none; width: 16px; height: 16px; margin: 1px 0 0; padding: 0; accent-color: var(--accent); }
+  .setup label.check span { display: flex; flex-direction: column; gap: 3px; }
+  .setup input:not([type='checkbox']), .setup select { height: 36px; min-width: 0; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 400; outline: none; }
   .setup input:focus, .setup select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
   .setup p { margin: 0; font-size: 12px; }
   .save { flex: none; height: 36px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
