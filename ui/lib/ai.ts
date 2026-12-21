@@ -40,6 +40,7 @@ export function systemPrompt(driver: Driver, all: string[], tables: Table[]): st
     `You help with a ${driver} database inside a database client. Write queries as ${LANGUAGE[driver]}.`,
     'Put each query in its own fenced code block. Be brief. Use only tables and columns listed below; if one you need is missing, say so.',
     'The user reviews and runs queries themselves. Point out any statement that changes or deletes data.',
+    "For an export or download question the app builds the CSV itself and shows a Download button under your reply. Reply with one short sentence saying what the file holds (like \"All orders with their customer names.\"), then the plain SELECT (no LIMIT unless asked). Do not tell the user to run the query or press anything, and never suggest other tools, psql or COPY.",
     `Tables: ${all.join(', ') || '(none)'}`,
     ...detail,
   ].join('\n');
