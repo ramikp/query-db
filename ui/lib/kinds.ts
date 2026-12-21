@@ -1,6 +1,6 @@
 import type { Conn, Driver, Env } from './api';
 import {
-  siApachecassandra, siApacheparquet, siClickhouse, siCloudflare, siCockroachlabs, siCouchbase, siDatabricks, siDuckdb,
+  siApachecassandra, siApachedruid, siApacheparquet, siClickhouse, siCloudflare, siCockroachlabs, siCouchbase, siDatabricks, siDuckdb,
   siElasticsearch, siGooglebigquery, siGooglecloud, siH2database, siMariadb, siMongodb, siMysql, siNeo4j, siNeon,
   siOpensearch, siPlanetscale, siPostgresql, siRedis, siSap, siScylladb, siSnowflake, siSqlite, siSupabase, siTidb,
   siTrino, siTurso,
@@ -13,17 +13,31 @@ export const TINT = {
   purple: '#7c3aed', teal: '#0d9488', gray: '#71717a', yellow: '#ca8a04', pink: '#db2777',
 } as const;
 
-export const CATEGORIES = ['Relational', 'Analytics', 'NoSQL & search', 'Cloud', 'Embedded & files'] as const;
+/** Drivers that open a local file instead of connecting to a server. */
+export const isFile = (driver: string): boolean => driver === 'sqlite' || driver === 'duckdb';
+
+/** Drivers that connect over http(s). */
+export const HTTP_DRIVERS: string[] = ['opensearch', 'druid', 'clickhouse', 'trino', 'turso', 'd1', 'databricks', 'snowflake'];
+/** Hosted services: always https, no port, and the password is an API token. What each asks for in the host, database and user fields. */
+export const TOKEN_HOSTS: Record<string, { host: string; db: string; user: string }> = {
+  turso: { host: 'my-db-org.turso.io', db: '', user: '' },
+  d1: { host: 'Cloudflare account id', db: 'D1 database id', user: '' },
+  databricks: { host: 'dbc-1234.cloud.databricks.com', db: 'catalog.schema', user: 'SQL warehouse id' },
+  snowflake: { host: 'org-account.snowflakecomputing.com', db: 'DATABASE.SCHEMA', user: '' },
+};
+
+export const CATEGORIES = ['Relational', 'Analytics', 'NoSQL & search', 'Serverless', 'Cloud', 'Embedded & files'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 /**
  * `driver`: how QueryDB connects. Kinds without one are listed (so people see what's planned) but can't be picked yet.
  * `logo`: official brand mark (Simple Icons, CC0); kinds without one show `abbr` on a tint.
+ * `img`: a full-colour logo from public/ for brands Simple Icons doesn't have.
  * `sub`: shown under the name when there's no default port (e.g. "AWS account").
  */
 export interface Kind {
   label: string; abbr: string; tint: keyof typeof TINT; cat: Category;
-  driver?: Driver; logo?: SimpleIcon; port?: number; user?: string; sub?: string;
+  driver?: Driver; logo?: SimpleIcon; img?: string; port?: number; user?: string; sub?: string;
 }
 
 const K = (label: string, abbr: string, tint: keyof typeof TINT, cat: Category, more: Partial<Kind> = {}): Kind =>
@@ -34,46 +48,47 @@ export const KINDS: Kind[] = [
   K('PostgreSQL', 'PG', 'blue', 'Relational', { driver: 'postgres', logo: siPostgresql, port: 5432, user: 'postgres' }),
   K('MySQL', 'MY', 'orange', 'Relational', { driver: 'mysql', logo: siMysql, port: 3306, user: 'root' }),
   K('MariaDB', 'MA', 'teal', 'Relational', { driver: 'mysql', logo: siMariadb, port: 3306, user: 'root' }),
-  K('SQL Server', 'MS', 'gray', 'Relational', { port: 1433 }),
-  K('Oracle', 'OR', 'red', 'Relational', { port: 1521 }),
+  K('SQL Server', 'MS', 'gray', 'Relational', { driver: 'mssql', port: 1433, user: 'sa' }),
+  K('Oracle', 'OR', 'red', 'Relational', { driver: 'oracle', port: 1521, user: 'system' }),
   K('CockroachDB', 'CR', 'purple', 'Relational', { driver: 'postgres', logo: siCockroachlabs, port: 26257, user: 'root' }),
-  K('IBM Db2', 'D2', 'blue', 'Relational', { port: 50000 }),
+  K('IBM Db2', 'D2', 'blue', 'Relational', { driver: 'db2', port: 50000, user: 'db2inst1' }),
   K('TiDB', 'TI', 'red', 'Relational', { driver: 'mysql', logo: siTidb, port: 4000, user: 'root' }),
   K('YugabyteDB', 'YB', 'orange', 'Relational', { driver: 'postgres', port: 5433, user: 'yugabyte' }),
-  K('Firebird', 'FB', 'orange', 'Relational', { port: 3050 }),
-  K('SAP HANA', 'HA', 'blue', 'Relational', { logo: siSap, port: 30015 }),
+  K('Firebird', 'FB', 'orange', 'Relational', { driver: 'firebird', port: 3050, user: 'SYSDBA' }),
+  K('SAP HANA', 'HA', 'blue', 'Relational', { driver: 'hana', logo: siSap, port: 30015, user: 'SYSTEM' }),
 
-  K('ClickHouse', 'CH', 'yellow', 'Analytics', { logo: siClickhouse, port: 8443 }),
-  K('Snowflake', 'SF', 'teal', 'Analytics', { logo: siSnowflake, sub: 'Account' }),
-  K('BigQuery', 'BQ', 'blue', 'Analytics', { logo: siGooglebigquery, sub: 'Google Cloud project' }),
-  K('Amazon Redshift', 'RS', 'red', 'Analytics', { port: 5439 }),
-  K('Databricks SQL', 'DB', 'red', 'Analytics', { logo: siDatabricks, sub: 'SQL warehouse' }),
-  K('Trino', 'TR', 'pink', 'Analytics', { logo: siTrino, port: 8080 }),
-  K('Amazon Athena', 'AT', 'orange', 'Analytics', { sub: 'AWS account' }),
+  K('ClickHouse', 'CH', 'yellow', 'Analytics', { driver: 'clickhouse', logo: siClickhouse, port: 8123, user: 'default' }),
+  K('Snowflake', 'SF', 'teal', 'Analytics', { driver: 'snowflake', logo: siSnowflake, port: 443 }),
+  K('BigQuery', 'BQ', 'blue', 'Serverless', { logo: siGooglebigquery, sub: 'Google Cloud project' }),
+  K('Amazon Redshift', 'RS', 'blue', 'Analytics', { driver: 'postgres', img: '/logos/redshift.png', port: 5439, user: 'awsuser' }),
+  K('Databricks SQL', 'DB', 'red', 'Analytics', { driver: 'databricks', logo: siDatabricks, port: 443 }),
+  K('Trino', 'TR', 'pink', 'Analytics', { driver: 'trino', logo: siTrino, port: 8080 }),
+  K('Amazon Athena', 'AT', 'orange', 'Serverless', { sub: 'AWS account' }),
+  K('Apache Druid', 'DR', 'pink', 'Analytics', { driver: 'druid', logo: siApachedruid, port: 8888 }),
   K('Vertica', 'VT', 'gray', 'Analytics', { port: 5433 }),
 
   K('MongoDB', 'MG', 'green', 'NoSQL & search', { driver: 'mongodb', logo: siMongodb, port: 27017 }),
-  K('Redis', 'RD', 'red', 'NoSQL & search', { logo: siRedis, port: 6379 }),
-  K('Valkey', 'VK', 'purple', 'NoSQL & search', { port: 6379 }),
+  K('Redis', 'RD', 'red', 'NoSQL & search', { driver: 'redis', logo: siRedis, port: 6379 }),
+  K('Valkey', 'VK', 'purple', 'NoSQL & search', { driver: 'redis', port: 6379 }),
   K('Apache Cassandra', 'CA', 'teal', 'NoSQL & search', { logo: siApachecassandra, port: 9042 }),
   K('ScyllaDB', 'SC', 'purple', 'NoSQL & search', { logo: siScylladb, port: 9042 }),
-  K('DynamoDB', 'DY', 'blue', 'NoSQL & search', { sub: 'AWS account' }),
-  K('Elasticsearch', 'ES', 'yellow', 'NoSQL & search', { logo: siElasticsearch, port: 9200 }),
-  K('OpenSearch', 'OS', 'blue', 'NoSQL & search', { logo: siOpensearch, port: 9200 }),
+  K('DynamoDB', 'DY', 'blue', 'Serverless', { sub: 'AWS account' }),
+  K('Elasticsearch', 'ES', 'yellow', 'NoSQL & search', { driver: 'opensearch', logo: siElasticsearch, port: 9200 }),
+  K('OpenSearch', 'OS', 'blue', 'NoSQL & search', { driver: 'opensearch', logo: siOpensearch, port: 9200 }),
   K('Neo4j', 'N4', 'teal', 'NoSQL & search', { driver: 'neo4j', logo: siNeo4j, port: 7687, user: 'neo4j' }),
   K('Couchbase', 'CB', 'red', 'NoSQL & search', { logo: siCouchbase, port: 11210 }),
 
   K('Supabase', 'SB', 'green', 'Cloud', { driver: 'postgres', logo: siSupabase, port: 6543, user: 'postgres' }),
-  K('Neon', 'NE', 'teal', 'Cloud', { driver: 'postgres', logo: siNeon, port: 5432 }),
-  K('PlanetScale', 'PS', 'gray', 'Cloud', { driver: 'mysql', logo: siPlanetscale, port: 3306 }),
-  K('Turso (libSQL)', 'TU', 'teal', 'Cloud', { logo: siTurso, sub: 'URL & token' }),
-  K('Cloudflare D1', 'D1', 'orange', 'Cloud', { logo: siCloudflare, sub: 'Cloudflare API' }),
+  K('Neon', 'NE', 'teal', 'Serverless', { driver: 'postgres', logo: siNeon, port: 5432 }),
+  K('PlanetScale', 'PS', 'gray', 'Serverless', { driver: 'mysql', logo: siPlanetscale, port: 3306 }),
+  K('Turso (libSQL)', 'TU', 'teal', 'Serverless', { driver: 'turso', logo: siTurso, port: 443 }),
+  K('Cloudflare D1', 'D1', 'orange', 'Serverless', { driver: 'd1', logo: siCloudflare, port: 443 }),
   K('Amazon Aurora', 'AU', 'orange', 'Cloud', { driver: 'postgres', port: 5432, user: 'postgres' }),
-  K('Azure SQL', 'AZ', 'blue', 'Cloud', { port: 1433 }),
+  K('Azure SQL', 'AZ', 'blue', 'Cloud', { driver: 'mssql', port: 1433 }),
   K('Google Cloud SQL', 'GC', 'blue', 'Cloud', { driver: 'postgres', logo: siGooglecloud, port: 5432, user: 'postgres' }),
 
   K('SQLite', 'SL', 'purple', 'Embedded & files', { driver: 'sqlite', logo: siSqlite, sub: 'Local file' }),
-  K('DuckDB', 'DK', 'yellow', 'Embedded & files', { logo: siDuckdb, sub: 'Local file' }),
+  K('DuckDB', 'DK', 'yellow', 'Embedded & files', { driver: 'duckdb', logo: siDuckdb, sub: 'Local file' }),
   K('H2', 'H2', 'gray', 'Embedded & files', { logo: siH2database, sub: 'Local file' }),
   K('CSV / Parquet files', 'FL', 'gray', 'Embedded & files', { driver: 'sqlite', logo: siApacheparquet, sub: 'Local folder or file' }),
 ];
@@ -99,7 +114,7 @@ export const kindColor = (k: Kind): string => (k.logo ? `#${k.logo.hex}` : TINT[
 /** Server part of the address (SRV: a DNS seed list, so no port). Not for SQLite. */
 /** The host alone, for the connection lists (the port is in the details and the URL). */
 export const hostOf = (c: Conn): string => c.host || 'localhost';
-export const hostPort = (c: Conn): string => (c.srv && c.driver === 'mongodb' ? c.host : `${c.host || 'localhost'}:${c.port || kindOf(c.kind).port}`);
+export const hostPort = (c: Conn): string => (c.srv && c.driver === 'mongodb') || TOKEN_HOSTS[c.driver] ? c.host : `${c.host || 'localhost'}:${c.port || kindOf(c.kind).port}`;
 
 /** Last part of a file path, for either separator (Windows paths from the file picker use \). */
 export const fileName = (path: string): string => path.split(/[\\/]/).pop() || path;
@@ -109,7 +124,7 @@ export const fileTitle = (path: string): string => fileName(path).replace(/\.[^.
 
 const DATA_FILE = /\.(csv|tsv|parquet)$/i;
 /** Which tile a local file belongs to. */
-export const fileKind = (path: string): string => (DATA_FILE.test(path) ? 'CSV / Parquet files' : 'SQLite');
+export const fileKind = (path: string): string => (DATA_FILE.test(path) ? 'CSV / Parquet files' : /\.(duckdb|ddb)$/i.test(path) ? 'DuckDB' : 'SQLite');
 
 /**
  * The better name for a SQLite connection that "Open file" named after its whole path (before Windows paths
@@ -120,7 +135,27 @@ export const repairedName = (c: { driver: string; name: string; database: string
 
 /** Short address shown on cards and in the toolbar. */
 export const address = (c: Conn): string =>
-  c.driver === 'sqlite' ? c.database : `${hostPort(c)}${c.database ? '/' + c.database : ''}`;
+  isFile(c.driver) ? c.database : `${hostPort(c)}${c.database ? '/' + c.database : ''}`;
+
+/** The pasted-URL example for a database, or null where parseUrl can't read its URLs (so the box is left out). */
+export function urlExample(k: Kind): string | null {
+  const p = k.port ? `:${k.port}` : '';
+  switch (k.driver) {
+    case 'sqlite': return k.label === 'SQLite' ? '~/data/app.sqlite' : '~/data/exports';
+    case 'duckdb': return '~/data/analytics.duckdb';
+    case 'postgres': return `postgres://${k.user || 'user'}:pass@host${p}/db`;
+    case 'mysql': return `${k.label === 'MariaDB' ? 'mariadb' : 'mysql'}://${k.user || 'user'}:pass@host${p}/db`;
+    case 'mongodb': return 'mongodb+srv://user:pass@cluster0.ab1cd.mongodb.net/db';
+    case 'neo4j': return `neo4j+s://${k.user || 'neo4j'}:pass@host${p}`;
+    case 'firebird': return `firebird://${k.user || 'SYSDBA'}:pass@host${p}/employee`;
+    case 'hana': return `hdbsql://${k.user || 'user'}:pass@host${p}`;
+    case 'db2': return `db2://${k.user || 'user'}:pass@host${p}/database`;
+    case 'oracle': return `oracle://${k.user || 'user'}:pass@host${p}/service`;
+    case 'mssql': return `sqlserver://${k.user || 'user'}:pass@host${p}/db`;
+    case 'redis': return `redis://user:pass@host${p}/0`;
+    default: return null;
+  }
+}
 
 export interface Prefill {
   kind: string;
@@ -141,9 +176,11 @@ const HOSTED: [RegExp, string][] = [
   [/tidbcloud\.com$/, 'TiDB'],
   [/cockroachlabs\.cloud$/, 'CockroachDB'],
   [/rds\.amazonaws\.com$/, 'Amazon Aurora'],
+  [/database\.windows\.net$/, 'Azure SQL'],
 ];
 const SCHEMES: Record<string, string> = {
   postgres: 'PostgreSQL', postgresql: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', mongodb: 'MongoDB', 'mongodb+srv': 'MongoDB',
+  redis: 'Redis', rediss: 'Redis', sqlserver: 'SQL Server', mssql: 'SQL Server', oracle: 'Oracle', db2: 'IBM Db2', firebird: 'Firebird', hdbsql: 'SAP HANA', hdbsqls: 'SAP HANA',
   neo4j: 'Neo4j', 'neo4j+s': 'Neo4j', bolt: 'Neo4j', 'bolt+s': 'Neo4j',
 };
 
@@ -156,7 +193,7 @@ export function parseUrl(raw: string): Prefill | null {
   const s = raw.trim();
   if (!s) return null;
   const empty = { host: '', port: '', user: '', password: '', srv: false };
-  if (/^sqlite:/i.test(s) || (!s.includes('://') && (/\.(sqlite3?|db|db3)$/i.test(s) || DATA_FILE.test(s)))) {
+  if (/^sqlite:/i.test(s) || (!s.includes('://') && (/\.(sqlite3?|db|db3|duckdb|ddb)$/i.test(s) || DATA_FILE.test(s)))) {
     const database = s.replace(/^sqlite:(\/\/)?/i, '');
     return { kind: fileKind(database), name: fileTitle(database), database, ...empty };
   }
@@ -179,7 +216,7 @@ export function parseUrl(raw: string): Prefill | null {
     user: decodeURIComponent(u.username),
     password: decodeURIComponent(u.password),
     database,
-    srv: proto === 'mongodb+srv' || (scheme === 'Neo4j' && proto.endsWith('+s')),
+    srv: proto === 'mongodb+srv' || proto === 'rediss' || proto === 'hdbsqls' || (scheme === 'Neo4j' && proto.endsWith('+s')),
   };
 }
 
@@ -201,7 +238,7 @@ export function ago(secs: number | null | undefined, now = Date.now() / 1000): s
 
 /** Address with its scheme, as shown on connection cards: postgres://localhost:5432/shop. */
 export const url = (c: Conn): string =>
-  c.driver === 'sqlite' ? c.database : `${c.driver === 'mongodb' && c.srv ? 'mongodb+srv' : c.driver === 'neo4j' ? (c.srv ? 'neo4j+s' : 'bolt') : c.driver}://${address(c)}`;
+  isFile(c.driver) ? c.database : `${c.driver === 'mongodb' && c.srv ? 'mongodb+srv' : c.driver === 'neo4j' ? (c.srv ? 'neo4j+s' : 'bolt') : c.driver === 'redis' ? (c.srv ? 'rediss' : 'redis') : c.driver === 'mssql' ? 'sqlserver' : c.driver === 'hana' ? (c.srv ? 'hdbsqls' : 'hdbsql') : HTTP_DRIVERS.includes(c.driver) ? (c.srv || TOKEN_HOSTS[c.driver] ? 'https' : 'http') : c.driver}://${address(c)}`;
 
 /** Day heading for a unix-seconds time: "Today", "Yesterday", else "26-11-2026" (DD-MM-YYYY, local time). */
 export function dayLabel(secs: number, now = new Date()): string {

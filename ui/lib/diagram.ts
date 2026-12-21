@@ -27,6 +27,47 @@ ORDER BY 1, 2`;
 FROM information_schema.key_column_usage
 WHERE table_schema = database() AND referenced_table_name IS NOT NULL${table === null ? '' : ` AND (table_name = ${t} OR referenced_table_name = ${t})`}
 ORDER BY 1, 2`;
+  if (driver === 'firebird')
+    return `SELECT TRIM(rc.RDB$RELATION_NAME) AS from_table, TRIM(s.RDB$FIELD_NAME) AS from_column, TRIM(pk.RDB$RELATION_NAME) AS to_table, TRIM(ps.RDB$FIELD_NAME) AS to_column
+FROM RDB$REF_CONSTRAINTS r
+JOIN RDB$RELATION_CONSTRAINTS rc ON rc.RDB$CONSTRAINT_NAME = r.RDB$CONSTRAINT_NAME
+JOIN RDB$RELATION_CONSTRAINTS pk ON pk.RDB$CONSTRAINT_NAME = r.RDB$CONST_NAME_UQ
+JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = rc.RDB$INDEX_NAME
+JOIN RDB$INDEX_SEGMENTS ps ON ps.RDB$INDEX_NAME = pk.RDB$INDEX_NAME AND ps.RDB$FIELD_POSITION = s.RDB$FIELD_POSITION${table === null ? '' : `
+WHERE rc.RDB$RELATION_NAME = ${t} OR pk.RDB$RELATION_NAME = ${t}`}
+ORDER BY 1, 2`;
+  if (driver === 'hana')
+    return `SELECT TABLE_NAME AS from_table, COLUMN_NAME AS from_column, REFERENCED_TABLE_NAME AS to_table, REFERENCED_COLUMN_NAME AS to_column
+FROM SYS.REFERENTIAL_CONSTRAINTS
+WHERE SCHEMA_NAME = CURRENT_SCHEMA AND REFERENCED_SCHEMA_NAME = CURRENT_SCHEMA${table === null ? '' : ` AND (TABLE_NAME = ${t} OR REFERENCED_TABLE_NAME = ${t})`}
+ORDER BY 1, 2`;
+  if (driver === 'db2')
+    return `SELECT k.TABNAME AS from_table, k.COLNAME AS from_column, r.REFTABNAME AS to_table, pk.COLNAME AS to_column
+FROM SYSCAT.REFERENCES r
+JOIN SYSCAT.KEYCOLUSE k ON k.CONSTNAME = r.CONSTNAME AND k.TABSCHEMA = r.TABSCHEMA
+JOIN SYSCAT.KEYCOLUSE pk ON pk.CONSTNAME = r.REFKEYNAME AND pk.TABSCHEMA = r.REFTABSCHEMA AND pk.COLSEQ = k.COLSEQ
+WHERE r.TABSCHEMA = CURRENT SCHEMA${table === null ? '' : ` AND (r.TABNAME = ${t} OR r.REFTABNAME = ${t})`}
+ORDER BY 1, 2`;
+  if (driver === 'oracle')
+    return `SELECT a.table_name AS from_table, a.column_name AS from_column, p.table_name AS to_table, b.column_name AS to_column
+FROM user_constraints c
+JOIN user_cons_columns a ON a.constraint_name = c.constraint_name
+JOIN user_constraints p ON p.constraint_name = c.r_constraint_name
+JOIN user_cons_columns b ON b.constraint_name = p.constraint_name AND b.position = a.position
+WHERE c.constraint_type = 'R'${table === null ? '' : ` AND (a.table_name = ${t} OR p.table_name = ${t})`}
+ORDER BY 1, 2`;
+  if (driver === 'mssql')
+    return `SELECT OBJECT_NAME(fk.parent_object_id) AS from_table, pc.name AS from_column, OBJECT_NAME(fk.referenced_object_id) AS to_table, rc.name AS to_column
+FROM sys.foreign_key_columns fk
+JOIN sys.columns pc ON pc.object_id = fk.parent_object_id AND pc.column_id = fk.parent_column_id
+JOIN sys.columns rc ON rc.object_id = fk.referenced_object_id AND rc.column_id = fk.referenced_column_id
+WHERE OBJECTPROPERTY(fk.parent_object_id, 'SchemaId') = SCHEMA_ID()${table === null ? '' : ` AND (OBJECT_NAME(fk.parent_object_id) = ${t} OR OBJECT_NAME(fk.referenced_object_id) = ${t})`}
+ORDER BY 1, 2`;
+  if (driver === 'duckdb')
+    return `SELECT table_name AS from_table, unnest(constraint_column_names) AS from_column, referenced_table AS to_table, unnest(referenced_column_names) AS to_column
+FROM duckdb_constraints()
+WHERE constraint_type = 'FOREIGN KEY' AND schema_name = current_schema()${table === null ? '' : ` AND (table_name = ${t} OR referenced_table = ${t})`}
+ORDER BY 1, 2`;
   if (driver === 'sqlite')
     return `SELECT m.name AS from_table, f."from" AS from_column, f."table" AS to_table, f."to" AS to_column
 FROM sqlite_master m, pragma_foreign_key_list(m.name) f
@@ -52,6 +93,49 @@ ORDER BY c.table_name, c.ordinal_position`;
 FROM information_schema.columns c
 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
 WHERE c.table_schema = database()
+ORDER BY c.table_name, c.ordinal_position`;
+  if (driver === 'firebird')
+    return `SELECT TRIM(rf.RDB$RELATION_NAME), TRIM(rf.RDB$FIELD_NAME), TRIM(CASE f.RDB$FIELD_TYPE WHEN 7 THEN 'SMALLINT' WHEN 8 THEN 'INTEGER' WHEN 10 THEN 'FLOAT' WHEN 12 THEN 'DATE' WHEN 13 THEN 'TIME' WHEN 14 THEN 'CHAR' WHEN 16 THEN 'BIGINT' WHEN 23 THEN 'BOOLEAN' WHEN 27 THEN 'DOUBLE' WHEN 35 THEN 'TIMESTAMP' WHEN 37 THEN 'VARCHAR' WHEN 261 THEN 'BLOB' ELSE 'OTHER' END),
+  CASE WHEN EXISTS (SELECT 1 FROM RDB$RELATION_CONSTRAINTS rc JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = rc.RDB$INDEX_NAME WHERE rc.RDB$RELATION_NAME = rf.RDB$RELATION_NAME AND rc.RDB$CONSTRAINT_TYPE = 'PRIMARY KEY' AND s.RDB$FIELD_NAME = rf.RDB$FIELD_NAME) THEN 'PRI' ELSE '' END
+FROM RDB$RELATION_FIELDS rf
+JOIN RDB$FIELDS f ON f.RDB$FIELD_NAME = rf.RDB$FIELD_SOURCE
+JOIN RDB$RELATIONS r ON r.RDB$RELATION_NAME = rf.RDB$RELATION_NAME AND COALESCE(r.RDB$SYSTEM_FLAG, 0) = 0 AND r.RDB$VIEW_BLR IS NULL
+ORDER BY 1, rf.RDB$FIELD_POSITION`;
+  if (driver === 'hana')
+    return `SELECT c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE_NAME,
+  CASE WHEN EXISTS (SELECT 1 FROM SYS.CONSTRAINTS k WHERE k.SCHEMA_NAME = c.SCHEMA_NAME AND k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME AND k.IS_PRIMARY_KEY = 'TRUE') THEN 'PRI' ELSE '' END
+FROM SYS.TABLE_COLUMNS c
+WHERE c.SCHEMA_NAME = CURRENT_SCHEMA
+ORDER BY c.TABLE_NAME, c.POSITION`;
+  if (driver === 'db2')
+    return `SELECT c.TABNAME, c.COLNAME, c.TYPENAME, CASE WHEN c.KEYSEQ IS NOT NULL THEN 'PRI' ELSE '' END
+FROM SYSCAT.COLUMNS c
+JOIN SYSCAT.TABLES t ON t.TABSCHEMA = c.TABSCHEMA AND t.TABNAME = c.TABNAME AND t.TYPE = 'T'
+WHERE c.TABSCHEMA = CURRENT SCHEMA
+ORDER BY c.TABNAME, c.COLNO`;
+  if (driver === 'oracle')
+    return `SELECT c.table_name, c.column_name, c.data_type,
+  CASE WHEN EXISTS (SELECT 1 FROM user_constraints k JOIN user_cons_columns kc ON kc.constraint_name = k.constraint_name
+    WHERE k.constraint_type = 'P' AND k.table_name = c.table_name AND kc.column_name = c.column_name) THEN 'PRI' ELSE '' END
+FROM user_tab_columns c
+JOIN user_tables t ON t.table_name = c.table_name
+ORDER BY c.table_name, c.column_id`;
+  if (driver === 'mssql')
+    return `SELECT c.table_name, c.column_name, c.data_type,
+  CASE WHEN EXISTS (SELECT 1 FROM information_schema.table_constraints tc
+    JOIN information_schema.key_column_usage k ON k.constraint_name = tc.constraint_name AND k.table_schema = tc.table_schema AND k.table_name = tc.table_name
+    WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = c.table_schema AND tc.table_name = c.table_name AND k.column_name = c.column_name)
+  THEN 'PRI' ELSE '' END
+FROM information_schema.columns c
+JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+WHERE c.table_schema = SCHEMA_NAME()
+ORDER BY c.table_name, c.ordinal_position`;
+  if (driver === 'duckdb')
+    return `SELECT c.table_name, c.column_name, c.data_type,
+  CASE WHEN EXISTS (SELECT 1 FROM duckdb_constraints() k WHERE k.table_name = c.table_name AND k.constraint_type = 'PRIMARY KEY' AND list_contains(k.constraint_column_names, c.column_name)) THEN 'PRI' ELSE '' END
+FROM information_schema.columns c
+JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+WHERE c.table_schema = current_schema()
 ORDER BY c.table_name, c.ordinal_position`;
   if (driver === 'sqlite')
     return `SELECT m.name, p.name, p.type, CASE WHEN p.pk > 0 THEN 'PRI' ELSE '' END

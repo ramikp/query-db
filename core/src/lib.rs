@@ -13,6 +13,9 @@ type R<T> = Result<T, String>;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Two crypto providers are compiled in (ring, and aws-lc-rs via tiberius), so rustls won't pick one by itself:
+    // choose ring for every TLS client before any of them is built.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

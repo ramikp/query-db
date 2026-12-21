@@ -5,8 +5,17 @@ use serde::Serialize;
 use sqlx::{Column, Either, Executor, Row};
 
 pub(crate) mod files;
-pub mod mongo;
+pub mod mongodb;
 mod neo4j;
+pub mod opensearch;
+mod db2;
+mod duckdb;
+mod firebird;
+mod hana;
+mod httpsql;
+mod sqlserver;
+mod oracle;
+pub mod redis;
 mod mysql;
 mod postgres;
 mod schema;
@@ -19,10 +28,28 @@ pub enum Db {
     Pg(sqlx::PgPool),
     My(sqlx::MySqlPool),
     Lite(sqlx::SqlitePool),
-    /// Client plus the database being browsed. See mongo.rs.
-    Mongo(mongodb::Client, String),
+    /// Client plus the database being browsed. See mongodb.rs.
+    Mongo(::mongodb::Client, String),
     /// Driver, database, read-only. See neo4j.rs.
     Neo(neo4rs::Graph, String, bool),
+    /// OpenSearch over REST. See opensearch.rs.
+    Search(opensearch::Search),
+    /// Druid, ClickHouse, Trino and Turso over HTTP. See httpsql.rs.
+    Sql(opensearch::Search, httpsql::Flavor),
+    /// Redis and Valkey. See redis.rs.
+    Redis(redis::Kv),
+    /// Embedded DuckDB file. See duckdb.rs.
+    Duck(duckdb::Duck),
+    /// SQL Server and Azure SQL over TDS. See sqlserver.rs.
+    Mssql(sqlserver::Mssql),
+    /// Oracle over OCI. See oracle.rs.
+    Oracle(oracle::Ora),
+    /// IBM Db2 over ODBC. See db2.rs.
+    Db2(db2::Db2),
+    /// SAP HANA over its own protocol. See hana.rs.
+    Hana(hana::Hana),
+    /// Firebird over its wire protocol. See firebird.rs.
+    Firebird(firebird::Firebird),
 }
 
 #[derive(Serialize, Default)]
@@ -111,12 +138,24 @@ impl Db {
             "mysql" => Db::My(mysql::connect(c, pw, database, opts).await?),
             "sqlite" => Db::Lite(sqlite::connect(database, opts).await?),
             "mongodb" => {
-                let (client, db) = mongo::connect(c, pw).await?;
+                let (client, db) = mongodb::connect(c, pw).await?;
                 Db::Mongo(client, db)
             }
             "neo4j" => {
                 let (graph, db) = neo4j::connect(c, pw).await?;
                 Db::Neo(graph, db, opts.read_only)
+            }
+            "opensearch" => Db::Search(opensearch::connect(c, pw, opts.read_only, 9200, Some("")).await?),
+            "firebird" => Db::Firebird(firebird::connect(c, pw, database, opts.read_only).await?),
+            "hana" => Db::Hana(hana::connect(c, pw, database, opts.read_only).await?),
+            "db2" => Db::Db2(db2::connect(c, pw, database, opts.read_only).await?),
+            "oracle" => Db::Oracle(oracle::connect(c, pw, database, opts.read_only).await?),
+            "mssql" => Db::Mssql(sqlserver::connect(c, pw, database, opts.read_only).await?),
+            "duckdb" => Db::Duck(duckdb::connect(database, opts)?),
+            "redis" => Db::Redis(redis::connect(c, pw, database, opts.read_only).await?),
+            "druid" | "clickhouse" | "trino" | "turso" | "d1" | "databricks" | "snowflake" => {
+                let (s, f) = httpsql::connect(c, pw, database, opts.read_only).await?;
+                Db::Sql(s, f)
             }
             d => return Err(format!("Unsupported driver: {d}")),
         })
@@ -128,7 +167,7 @@ impl Db {
             Db::My(p) => p.close().await,
             Db::Lite(p) => p.close().await,
             Db::Mongo(c, _) => c.clone().shutdown().await,
-            Db::Neo(..) => {} // closes when dropped
+            Db::Neo(..) | Db::Search(_) | Db::Sql(..) | Db::Redis(_) | Db::Duck(_) | Db::Mssql(_) | Db::Oracle(_) | Db::Db2(_) | Db::Hana(_) | Db::Firebird(_) => {} // closes when dropped
         }
     }
 
@@ -143,9 +182,28 @@ impl Db {
             Db::My(p) => run!(p, sql, limit),
             Db::Lite(p) => run!(p, sql, limit),
             Db::Neo(g, db, read_only) => neo4j::command(g, db, *read_only, sql, limit).await?,
+            Db::Sql(s, f) => f.run(s, sql, limit).await?,
+            Db::Duck(d) => d.run(sql, limit).await?,
+            Db::Mssql(m) => m.run(sql, limit).await?,
+            Db::Oracle(o) => o.run(sql, limit).await?,
+            Db::Db2(d) => d.run(sql, limit).await?,
+            Db::Hana(h) => h.run(sql, limit).await?,
+            Db::Firebird(f) => f.run(sql, limit).await?,
+            Db::Redis(k) => {
+                let mut g = k.command(sql).await?;
+                let n = g.rows.len();
+                g.rows.truncate(limit);
+                (g, n)
+            }
+            Db::Search(s) => {
+                let mut g = s.command(sql).await?;
+                let n = g.rows.len();
+                g.rows.truncate(limit);
+                (g, n)
+            }
             Db::Mongo(c, db) => {
                 // ponytail: Mongo returns the whole first batch; trim it here
-                let mut g = mongo::command(c, db, sql).await?;
+                let mut g = mongodb::command(c, db, sql).await?;
                 let n = g.rows.len();
                 g.rows.truncate(limit);
                 (g, n)
@@ -197,12 +255,22 @@ impl Db {
     /// later pages keep it, so scrolling doesn't re-count the table each time.
     pub async fn page(&self, table: &str, limit: u32, offset: u32) -> Result<(Grid, Option<String>), String> {
         match self {
-            Db::Mongo(c, db) => return mongo::page(c, db, table, limit, offset).await,
+            Db::Mongo(c, db) => return mongodb::page(c, db, table, limit, offset).await,
             Db::Neo(g, db, _) => return neo4j::page(g, db, table, limit, offset).await,
+            Db::Search(s) => return s.page(table, limit, offset).await,
+            Db::Redis(k) => return k.page(table, limit, offset).await,
             _ => {}
         }
         let t = self.ident(table);
-        let grid = self.query(&format!("SELECT * FROM {t} LIMIT {limit} OFFSET {offset}")).await?;
+        let paging = match self {
+            Db::Sql(_, f) => f.page(limit, offset),
+            Db::Oracle(_) => oracle::PAGE(limit, offset),
+            Db::Db2(_) => db2::page(limit, offset),
+            Db::Firebird(_) => firebird::PAGE(limit, offset),
+            Db::Mssql(_) => format!("ORDER BY (SELECT NULL) OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY"),
+            _ => format!("LIMIT {limit} OFFSET {offset}"),
+        };
+        let grid = self.query(&format!("SELECT * FROM {t} {paging}")).await?;
         let total = if offset == 0 { self.scalar(&format!("SELECT COUNT(*) FROM {t}")).await } else { None };
         Ok((grid, total))
     }
@@ -210,14 +278,17 @@ impl Db {
     /// Checks the connection works. MongoDB and Neo4j already pinged in connect.
     pub async fn ping(&self) -> Result<(), String> {
         match self {
-            Db::Mongo(..) | Db::Neo(..) => Ok(()), // pinged in connect
+            Db::Mongo(..) | Db::Neo(..) | Db::Search(_) | Db::Redis(_) => Ok(()), // pinged in connect
+            Db::Db2(_) => self.query("VALUES 1").await.map(|_| ()), // Db2 has no bare SELECT 1
+            Db::Hana(_) => self.query("SELECT 1 FROM DUMMY").await.map(|_| ()), // HANA wants a FROM
             _ => self.query("SELECT 1").await.map(|_| ()),
         }
     }
 
     pub fn ident(&self, name: &str) -> String {
         match self {
-            Db::My(_) => format!("`{}`", name.replace('`', "``")),
+            Db::Mssql(_) => format!("[{}]", name.replace(']', "]]")),
+            Db::My(_) | Db::Sql(_, httpsql::Flavor::Databricks(..)) => format!("`{}`", name.replace('`', "``")),
             _ => format!("\"{}\"", name.replace('"', "\"\"")),
         }
     }
@@ -233,7 +304,7 @@ mod tests {
 
     fn conn(driver: &str, database: String) -> Conn {
         Conn { id: "t".into(), name: "t".into(), driver: driver.into(), kind: String::new(), tags: vec!["LOCAL".into()],
-            host: "localhost".into(), port: String::new(), user: std::env::var("QUERYDB_PG_USER").unwrap_or_default(), database, srv: false, last_used: None, folder: String::new() }
+            host: "localhost".into(), port: String::new(), user: std::env::var("QUERYDB_PG_USER").unwrap_or_default(), database, srv: false, tls: String::new(), ca_cert: String::new(), last_used: None, folder: String::new() }
     }
 
     #[tokio::test]

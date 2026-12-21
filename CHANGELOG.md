@@ -4,6 +4,18 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- Firebird: browse and edit like any SQL database (Firebird 3 or newer), over the pure-Rust rsfbclient driver (no fbclient library needed). The Database field is the path or alias on the server. Read-only connections use a read-only transaction.
+- SAP HANA: browse and edit like any SQL database, over the pure-Rust hdbconnect driver (nothing to install). Tick TLS for HANA Cloud (port 443). Read-only connections refuse writes and roll back.
+- IBM Db2: browse and edit like any SQL database (LUW). QueryDB includes the ODBC driver manager; you only need IBM's free "Data Server Driver for ODBC and CLI" (clidriver), unpacked to ~/clidriver or named by DB2_CLI_DRIVER_INSTALL_PATH. Db2 has no read-only switch, so read-only connections refuse writes and roll back.
+- Oracle: browse and edit like any SQL database. Needs Oracle Instant Client (the free Basic or Basic Light download) installed on the machine; QueryDB says so if it is missing. Connect with a service name such as FREEPDB1.
+- SQL Server and Azure SQL: browse and edit like any SQL database, with the databases switchable from the header. Connections are always encrypted; tick "Trust the server certificate" for local or self-signed servers. Read-only connections run each batch in a transaction that is rolled back.
+- DuckDB: open a `.duckdb` file (or start in memory) from the picker or "Open file", and work with it like any SQL database. DuckDB is built into the app, so the app is larger and a first build takes noticeably longer.
+- Redis and Valkey: keys are listed in the sidebar and open by type (strings, hashes, lists, sets, sorted sets, streams); the query tab takes redis-cli style commands, and read-only connections refuse commands the server flags as writes.
+- Apache Druid, ClickHouse, Trino, Turso (libSQL), Cloudflare D1, Databricks SQL and Snowflake: browse tables and run SQL over HTTP (browse and query only, no grid edits). Elasticsearch connects with the OpenSearch driver, and Amazon Redshift with the PostgreSQL one.
+- OpenSearch: browse indexes and documents, and run REST requests (`GET my-index/_search` plus a JSON body, or the SQL plugin) from the query tab. Basic auth and https are supported; read-only connections refuse writes.
+
 ## [1.6.0] - 2026-12-17
 
 ### Changed

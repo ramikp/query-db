@@ -7,8 +7,23 @@ const LANGUAGE: Record<Driver, string> = {
   postgres: 'PostgreSQL SQL',
   mysql: 'MySQL SQL',
   sqlite: 'SQLite SQL',
+  duckdb: 'DuckDB SQL',
+  mssql: 'Microsoft SQL Server T-SQL',
+  firebird: 'Firebird SQL (one statement, no trailing semicolon)',
+  hana: 'SAP HANA SQL (one statement, no trailing semicolon)',
+  db2: 'IBM Db2 SQL (one statement, no trailing semicolon)',
+  oracle: 'Oracle SQL (one statement, no trailing semicolon)',
   mongodb: 'a single MongoDB database command as strict JSON, such as {"find":"users","filter":{"plan":"pro"},"limit":50}',
   neo4j: 'Neo4j Cypher',
+  redis: 'a single Redis command, such as HGETALL user:1',
+  druid: 'Apache Druid SQL',
+  clickhouse: 'ClickHouse SQL',
+  trino: 'Trino SQL',
+  turso: 'SQLite SQL (libSQL)',
+  d1: 'SQLite SQL',
+  databricks: 'Databricks SQL',
+  snowflake: 'Snowflake SQL',
+  opensearch: 'an OpenSearch REST request: a line like POST my-index/_search, then a JSON body, such as {"query":{"match_all":{}},"size":50}',
 };
 
 /** The names that appear as words in `text` first, so they survive the size limit. */
@@ -25,6 +40,7 @@ export function systemPrompt(driver: Driver, all: string[], tables: Table[]): st
     `You help with a ${driver} database inside a database client. Write queries as ${LANGUAGE[driver]}.`,
     'Put each query in its own fenced code block. Be brief. Use only tables and columns listed below; if one you need is missing, say so.',
     'The user reviews and runs queries themselves. Point out any statement that changes or deletes data.',
+    "For an export or download question the app builds the CSV itself and shows a Download button under your reply. Reply with one short sentence saying what the file holds (like \"All orders with their customer names.\"), then the plain SELECT (no LIMIT unless asked). Do not tell the user to run the query or press anything, and never suggest other tools, psql or COPY.",
     `Tables: ${all.join(', ') || '(none)'}`,
     ...detail,
   ].join('\n');

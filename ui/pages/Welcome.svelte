@@ -6,7 +6,7 @@
   import { keys, mod, vault } from '../lib/platform';
   import Icon from '../components/icons/Icon.svelte';
   import type { Conn } from '../lib/api';
-  import { ago, hostOf, kindColor, kindOf, parseUrl, tagColor, type Prefill } from '../lib/kinds';
+  import { ago, hostOf, isFile, kindColor, kindOf, parseUrl, tagColor, type Prefill } from '../lib/kinds';
   import Badge from '../components/shared/Badge.svelte';
   import ThemeToggle from '../components/shared/ThemeToggle.svelte';
   import { getVersion } from '@tauri-apps/api/app';
@@ -33,7 +33,7 @@
   let listEl = $state<HTMLDivElement>();
   let version = $state('');
   let opening = $state(false); // the Open menu
-  const SUPPORTED = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'MongoDB', 'Neo4j', 'Supabase'];
+  const SUPPORTED = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'MongoDB', 'Neo4j', 'OpenSearch', 'Apache Druid', 'Elasticsearch', 'ClickHouse', 'Trino', 'Turso (libSQL)', 'Amazon Redshift', 'Supabase'];
   if (isDesktop) getVersion().then((v) => (version = v), () => {});
 
   // A newer signed release, looked for at start-up: download, install and restart from here.
@@ -222,7 +222,7 @@
                     {#each c.tags as t (t)}<span class="tag" style:--t={tagColor(t)}>{t}</span>{/each}
                   </span>
                   <span class="line2">
-                    <span class="where ellipsis" title={c.kind || c.driver}>{c.driver === 'sqlite' ? c.database : `${hostOf(c)}${c.database ? ` / ${c.database}` : ''}`}</span>
+                    <span class="where ellipsis" title={c.kind || c.driver}>{isFile(c.driver) ? c.database : `${hostOf(c)}${c.database ? ` / ${c.database}` : ''}`}</span>
                   </span>
                 </span>
                 <span class="end">
@@ -292,8 +292,8 @@
   h1 { margin: 16px 0 0; font-size: 34px; font-weight: 700; letter-spacing: -0.035em; color: var(--h-text); }
   .ver { margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--h-faint); font-variant-numeric: tabular-nums; }
   .about { white-space: pre-line; margin: 18px 0 0; line-height: 1.6; font-size: 14px; color: var(--h-soft); }
-  .dbs { display: flex; justify-content: center; gap: 8px; margin: 72px 0 0; padding: 0; list-style: none; }
-  .dbs :global(.badge) { width: 34px; height: 34px; border-radius: 10px; font-size: 11px; }
+  .dbs { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 8px; margin: 72px 0 0; padding: 0; list-style: none; }
+  .dbs :global(.badge) { width: 34px; height: 34px; border-radius: 10px; font-size: 11px;  flex: none; }
   .upgrade { min-height: 96px; display: flex; flex-direction: column; align-items: center; }
   .new { margin: 18px 0 0; font-size: 14px; font-weight: 500; color: color-mix(in srgb, var(--bolt) 65%, var(--h-text)); }
   .actions { display: flex; gap: 10px; margin-top: 14px; }

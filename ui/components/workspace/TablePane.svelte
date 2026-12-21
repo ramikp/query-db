@@ -21,7 +21,7 @@
     : t.view === 'structure' ? 'Reading structure…'
     : t.view === 'indexes' ? 'Reading indexes…'
     : t.view === 'ddl' ? 'Reading the definition…'
-    : `Fetching ${ws.mongo ? 'documents' : t.kind === 'label' ? 'nodes' : t.kind === 'relationship' ? 'relationships' : 'rows'}…`,
+    : `Fetching ${ws.mongo || ws.search ? 'documents' : t.kind === 'label' ? 'nodes' : t.kind === 'relationship' ? 'relationships' : 'rows'}…`,
   );
 
   const VIEWS: [View, string, IconName][] = [
@@ -30,7 +30,7 @@
   let adding = $state<'' | 'row' | 'column' | 'index'>('');
   // What the footer's Add button adds in this view, and its label; none on views and Mongo structure.
   const add = $derived<[typeof adding, string] | null>(
-    t.kind === 'view' || ws.graph ? null
+    t.kind === 'view' || ws.browse ? null
     : t.view === 'data' ? ['row', ws.mongo ? 'document' : 'row']
     : t.view === 'structure' ? (ws.mongo ? null : ['column', 'column'])
     : t.view === 'indexes' ? ['index', 'index']
@@ -66,7 +66,7 @@
   let editing = $state<{ id: number; text: string } | null>(null);
   let saving = $state(false);
   let ddlErr = $state('');
-  const editable = $derived(t.kind === 'view' && !ws.mongo && !ws.graph);
+  const editable = $derived(t.kind === 'view' && !ws.mongo && !ws.browse);
   const draft = $derived(editing?.id === t.id && t.view === 'ddl' ? editing : null);
   let ddlBox = $state<HTMLTextAreaElement>();
   function format() {
@@ -169,7 +169,7 @@
         data-tip="{prefs.rowNumbers ? 'Hide' : 'Show'} row numbers" data-tip-pos="start" onclick={toggleRowNumbers}>#</button>
     <div class="seg views" role="group" aria-label="View">
       {#each VIEWS as [v, label, icon] (v)}
-        {#if (v !== 'indexes' || t.kind !== 'view') && (v !== 'ddl' || (t.kind === 'view' && !ws.mongo && !ws.graph)) && (v !== 'diagram' || !(ws.mongo || t.kind === 'relationship' || t.kind === 'view'))}
+        {#if (v !== 'indexes' || (t.kind !== 'view' && !ws.search && !ws.http && !ws.kv)) && (v !== 'ddl' || (t.kind === 'view' && !ws.mongo && !ws.browse)) && (v !== 'diagram' || !(ws.mongo || ws.search || ws.http || ws.kv || t.kind === 'relationship' || t.kind === 'view'))}
           <button class:on={t.view === v} aria-pressed={t.view === v} aria-label={label} data-tip={label} onclick={() => setView(v)}>
             <Icon name={icon} size={15} /><span>{label}</span>
           </button>
@@ -193,7 +193,7 @@
       <button class="btn" onclick={copyDdl}><Icon name={copiedDdl ? 'check' : 'copy'} size={13} />{copiedDdl ? 'Copied' : 'Copy'}</button>
       <button class="btn" onclick={() => ws.reopen(t.ddl!)}><Icon name="query" size={13} />Open in query tab</button>
     {/if}
-    {#if t.view === 'structure' && !ws.graph}
+    {#if t.view === 'structure' && !ws.browse}
       <button class="btn danger" disabled={ws.readOnly} data-tip={ws.readOnly ? RO : undefined} data-tip-pos="end" onclick={() => (ws.dropping = { name: t.name, kind: t.kind })}><Icon name="trash" size={13} />Drop {t.kind}</button>
     {/if}
     {#if t.view === 'data' && allCols.length}

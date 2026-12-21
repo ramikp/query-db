@@ -25,7 +25,7 @@ export interface TableTab {
   types: Record<string, string> | null; seq: number;
   pending?: Pending | null; // unsaved row changes (Data view), kept until saved or discarded
 }
-export interface QueryTab { id: number; type: 'query'; name: string; sql: string; res: G | null; err: string; info: string; running: boolean; run?: string; edit?: { table: string; at: string }; pending?: Pending | null } // edit: where the result's cells can be changed; pending: unsaved changes to them
+export interface QueryTab { id: number; type: 'query'; name: string; sql: string; req?: string; res: G | null; err: string; info: string; running: boolean; run?: string; edit?: { table: string; at: string }; pending?: Pending | null } // edit: where the result's cells can be changed; pending: unsaved changes to them
 /** A New table tab: the form's state lives here, so it survives switching tabs or connections. */
 export interface CreateTab {
   id: number; type: 'create';
@@ -131,7 +131,11 @@ class Workspace {
   dirtyNames = $derived(new Set(this.tabs.flatMap((t) => ((t.type === 'table' || t.type === 'query') && unsaved(t) ? [t.pending!.table] : []))));
   mongo = $derived(this.conn?.driver === 'mongodb'); // MongoDB speaks JSON, not SQL: same screens, different words
   graph = $derived(this.conn?.driver === 'neo4j'); // browse and Cypher only: no table forms or grid edits
-  noun = $derived(this.mongo ? 'collection' : this.graph ? 'label' : 'table');
+  search = $derived(this.conn?.driver === 'opensearch'); // REST requests; indexes browse like tables
+  http = $derived(['druid', 'clickhouse', 'trino', 'turso', 'd1', 'databricks', 'snowflake'].includes(this.conn?.driver ?? '')); // SQL over HTTP: query and browse only
+  kv = $derived(this.conn?.driver === 'redis'); // keys browse like tables; commands, not SQL
+  browse = $derived(this.graph || this.search || this.http || this.kv); // no table forms or grid edits
+  noun = $derived(this.mongo ? 'collection' : this.graph ? 'label' : this.search ? 'index' : this.kv ? 'key' : 'table');
   prod = $derived(!!this.conn?.tags.includes('PROD'));
   dbName = $derived(this.dbs.current ?? this.conn?.database ?? null);
 
@@ -193,22 +197,22 @@ class Workspace {
   /** Writes the open query tabs (an empty one isn't worth keeping). Called as tabs or their text change. */
   saveQueries() {
     if (!this.conn) return;
-    const qs = this.tabs.filter((t): t is QueryTab => t.type === 'query' && !!t.sql.trim());
+    const qs = this.tabs.filter((t): t is QueryTab => t.type === 'query' && !!(t.sql.trim() || t.req));
     const key = this.#queriesKey(this.conn.id);
     if (!qs.length) return void (getItem(key) !== null && removeItem(key));
     const active = qs.some((t) => t.id === this.tab) ? this.tab : qs[qs.length - 1].id;
-    const value = JSON.stringify(qs.map((t) => ({ name: t.name, sql: t.sql, active: t.id === active }))); // a list, like the store's others
+    const value = JSON.stringify(qs.map((t) => ({ name: t.name, sql: t.sql, req: t.req, active: t.id === active }))); // a list, like the store's others
     if (getItem(key) !== value) setItem(key, value);
   }
 
   #restoreQueries(id: string) {
     try {
-      const saved = JSON.parse(getItem(this.#queriesKey(id)) ?? '[]') as { name: string; sql: string; active?: boolean }[];
+      const saved = JSON.parse(getItem(this.#queriesKey(id)) ?? '[]') as { name: string; sql: string; req?: string; active?: boolean }[];
       if (!saved.length) return;
       let active = 0;
       for (const [i, q] of saved.entries()) {
         if (q.active) active = i;
-        this.tabs.push({ id: this.#nextId++, type: 'query', name: q.name, sql: q.sql, res: null, err: '', info: '', running: false });
+        this.tabs.push({ id: this.#nextId++, type: 'query', name: q.name, sql: q.sql, req: q.req, res: null, err: '', info: '', running: false });
         this.#queryNo = Math.max(this.#queryNo, +(q.name.match(/^Query (\d+)$/)?.[1] ?? 0));
       }
       this.tab = this.tabs[active].id;
@@ -418,7 +422,7 @@ class Workspace {
   };
 
   newTable = () => {
-    if (this.graph) return;
+    if (this.browse) return;
     this.tabs.push({ id: this.#nextId++, type: 'create', table: this.untitled(), cols: this.seedColumns(), showSql: false });
     this.tab = this.tabs[this.tabs.length - 1].id;
   };

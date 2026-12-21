@@ -21,7 +21,7 @@
     return f ? ws.objs.filter((o) => o.name.toLowerCase().includes(f)) : ws.objs;
   });
   const groups = $derived(
-    ([['table', 'Tables'], ['collection', 'Collections'], ['label', 'Labels'], ['relationship', 'Relationships'], ['view', 'Views'], ['function', 'Functions']] as const).map(([kind, title]) => ({
+    ([['table', 'Tables'], ['collection', 'Collections'], ['index', 'Indexes'], ['key', 'Keys'], ['string', 'Strings'], ['hash', 'Hashes'], ['list', 'Lists'], ['set', 'Sets'], ['zset', 'Sorted sets'], ['stream', 'Streams'], ['label', 'Labels'], ['relationship', 'Relationships'], ['view', 'Views'], ['function', 'Functions']] as const).map(([kind, title]) => ({
       kind,
       title,
       items: shown.filter((o) => o.kind === kind),
@@ -97,7 +97,7 @@
   <div class="menu ctx" role="menu" aria-label={o.name} style:left="{ctx.x}px" style:top="{ctx.y}px">
     <div class="menu-title ellipsis">{o.name}</div>
     <button role="menuitem" onclick={() => { ws.pick(o, true); ctx = null; }}><Icon name="table" size={14} />Open in tab</button>
-    {#if !ws.graph}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}><Icon name="trash" size={14} />Drop {o.kind}…</button>{/if}
+    {#if !ws.browse}<button role="menuitem" class="danger" disabled={ws.readOnly} title={ws.readOnly ? RO : undefined} onclick={() => { ws.dropping = o; ctx = null; }}><Icon name="trash" size={14} />Drop {o.kind}…</button>{/if}
   </div>
 {/if}
 

@@ -1,12 +1,14 @@
 <script lang="ts">
   // The AI panel, docked like History: saved conversations, asking in plain words, and explain / optimize / fix
-  // for the current query. Queries in replies go to the editor for you to review; nothing here runs them.
+  // for the current query. Queries in replies go to the editor, or run here when you press Run.
   import { ai, chats, deleteChat, openChat, resetAll, saveSettings, selectChat, send, target, togglePin, type Action } from '../../lib/ai.svelte';
   import { untrack } from 'svelte';
   import { newest, type Chat, type Step } from '../../lib/ai-chats';
   import { format, parts } from '../../lib/ai';
-  import { api, errMsg } from '../../lib/api';
-  import { highlight } from '../../lib/sql';
+  import { save as saveDialog } from '@tauri-apps/plugin-dialog';
+  import { api, errMsg, toCsv, type Page } from '../../lib/api';
+  import { fileName, isFile } from '../../lib/kinds';
+  import { exportName, highlight } from '../../lib/sql';
   import { ws } from '../../lib/workspace.svelte';
   import { storeError } from '../../lib/store';
   import Icon from '../icons/Icon.svelte';
@@ -55,6 +57,67 @@
   let note = $state('');
   const provider = $derived(SERVERS.find((v) => v.url === url.trim())); // of the form being filled
   let copied = $state('');
+  // Results of queries run from a reply, by query text. `sure`: a write is waiting for a second click.
+  let runs = $state<Record<string, { busy?: boolean; sure?: boolean; err?: string; note?: string; page?: Page }>>({});
+  const READS = /^\s*(select|with|show|explain|describe|desc|pragma|values)\b/i; // ponytail: a guess; the core's read-only lock is the real guard
+  // Files made for "export / download" questions, by query text: the CSV waits in memory until you press Download.
+  const WANTS_FILE = /\b(export|download|csv)\b/i;
+  let files = $state<Record<string, { busy?: boolean; csv?: string; rows?: number; err?: string; saved?: string }>>({});
+  function prepare(text: string) {
+    if (files[text]) return; // once; closing and reopening the chat makes it again
+    files[text] = { busy: true };
+    const f = files[text];
+    api.runQuery(text, 0).then(
+      (p) => { f.csv = toCsv(p.grid); f.rows = p.grid.rows.length; f.busy = false; },
+      (e) => { f.err = errMsg(e); f.busy = false; },
+    );
+  }
+  async function download(text: string) {
+    const f = files[text];
+    if (!f?.csv) return;
+    try {
+      const path = await saveDialog({ title: 'Save CSV', defaultPath: `${exportName(text, ws.dbName ?? ws.conn.name)}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      if (!path) return;
+      await api.saveText(path, f.csv);
+      f.saved = fileName(path);
+      f.err = '';
+    } catch (e) {
+      f.err = `Save failed: ${errMsg(e)}`;
+    }
+  }
+  // Saves every row of the query, not just the 100 shown, so it runs again without a limit.
+  async function exportCsv(text: string) {
+    const r = runs[text];
+    if (!r || r.busy) return;
+    try {
+      const path = await saveDialog({ title: 'Export to CSV', defaultPath: `${exportName(text, ws.dbName ?? ws.conn.name)}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      if (!path) return;
+      r.busy = true;
+      const { grid } = await api.runQuery(text, 0);
+      await api.saveText(path, toCsv(grid));
+      r.note = `Exported ${grid.rows.length.toLocaleString()} rows to ${fileName(path)}`;
+    } catch (e) {
+      r.err = `Export failed: ${errMsg(e)}`;
+    }
+    r.busy = false;
+  }
+  async function exec(text: string) {
+    runs[text] ??= {};
+    const r = runs[text]; // the reactive proxy; `??=` itself yields the raw object
+    if (r.busy) return;
+    if (!READS.test(text) && !r.sure) { r.sure = true; return; }
+    r.busy = true; r.sure = false; r.err = r.note = ''; // the old table stays up while it reloads
+    const hist = ws.hist; // the connection it ran on
+    try {
+      r.page = await api.runQuery(text, 100);
+      const n = r.page.grid.affected;
+      hist.remember(text, true, n ? `${n} row${n === 1 ? '' : 's'} affected` : 'Done', r.page.ms, 'Assistant');
+    } catch (e) {
+      r.err = errMsg(e);
+      hist.remember(text, false, r.err.split('\n')[0], undefined, 'Assistant');
+    }
+    r.busy = false;
+  }
   let deleting = $state<Chat | null>(null); // waiting for the confirmation
   let resetting = $state(false); // same, for Reset all
   let list = $state<HTMLDivElement>();
@@ -298,18 +361,44 @@
         {#if m.role === 'user'}
           <p class="you sel-text">{m.show}</p>
         {:else}
+          {@const want = WANTS_FILE.test(chat?.msgs[i - 1]?.show ?? '')}
           <div class="reply">
             {#if m.work}{@render activity(m.work.steps, m.work.ms)}{/if}
             <div>
               {#each parts(m.show) as p, j (j)}
-                {#if p.code}
+                {@const r = runs[p.text]}
+                {#if p.code && want && READS.test(p.text)}
+                  {@const f = files[p.text]}
+                  <div class="file" {@attach () => prepare(p.text)}>
+                    <Icon name="download" size={16} />
+                    <span class="mono ellipsis">{exportName(p.text, ws.dbName ?? ws.conn.name)}.csv<small>{f?.err ? f.err : f?.busy || !f ? 'Preparing…' : `${f.rows?.toLocaleString()} row${f.rows === 1 ? '' : 's'}${f.saved ? ` · saved as ${f.saved}` : ''}`}</small></span>
+                    <button class="text" disabled={!f?.csv} onclick={() => download(p.text)}><Icon name={f?.busy || !f ? 'loader' : 'download'} size={12} class={f?.busy || !f ? 'spin' : ''} />Download</button>
+                  </div>
+                  <details class="sqlview"><summary>Query</summary><pre class="mono sel-text">{@html highlight(p.text)}</pre></details>
+                {:else if p.code}
                   <div class="code">
                     <div>
                       <span>Query</span>
                       <button class="text" onclick={() => copy(p.text)}><Icon name={copied === p.text ? 'check' : 'copy'} size={12} />{copied === p.text ? 'Copied' : 'Copy'}</button>
                       <button class="text" onclick={() => { ai.full = false; ws.reopen(p.text); }}><Icon name="query" size={12} />Use in editor</button>
+                      <button class="text" disabled={runs[p.text]?.busy} onclick={() => exec(p.text)}><Icon name={runs[p.text]?.busy ? 'loader' : 'play'} size={12} />{runs[p.text]?.sure ? 'Run? Click to confirm' : 'Run'}</button>
                     </div>
                     <pre class="mono sel-text">{@html highlight(p.text)}</pre>
+                    {#if r?.err}<p class="out err sel-text">{r.err}</p>
+                    {:else if r?.page}
+                      {@const g = r.page.grid}
+                      {#if g.columns.length}
+                        <div class="tbl"><div class="out"><table class="mono sel-text">
+                          <thead><tr>{#each g.columns as c, k (k)}<th>{c}</th>{/each}</tr></thead>
+                          <tbody>{#each g.rows as row, k (k)}<tr>{#each row as v, m (m)}<td class:nul={v === null} title={v ?? undefined}>{v ?? 'NULL'}</td>{/each}</tr>{/each}</tbody>
+                        </table></div>
+                        {#if r.busy}<div class="veil" aria-label="Loading"><Icon name="loader" size={18} stroke={2.2} class="spin" /></div>{/if}</div>
+                        <p class="meta"><span>{r.note ?? `${g.rows.length} row${g.rows.length === 1 ? '' : 's'}${r.page.total ? ` of ${r.page.total}` : ''} · ${r.page.ms} ms`}</span>
+                          {#if READS.test(p.text)}<button class="text" title="Export all rows as CSV" aria-label="Export CSV" disabled={r.busy} onclick={() => exportCsv(p.text)}><Icon name="download" size={12} /></button>{/if}
+                          {#if READS.test(p.text)}<button class="text" title="Run again" aria-label="Run again" disabled={r.busy} onclick={() => exec(p.text)}><Icon name={r.busy ? 'loader' : 'refresh'} size={12} class={r.busy ? 'spin' : ''} /></button>{/if}
+                        </p>
+                      {:else}<p class="meta">{g.affected ? `${g.affected} row${g.affected === 1 ? '' : 's'} affected` : 'Done'} · {r.page.ms} ms</p>{/if}
+                    {/if}
                   </div>
                 {:else}
                   <div class="md sel-text">{@html format(p.text)}</div>
@@ -323,11 +412,11 @@
           <span class="mark" aria-hidden="true"><Icon name="sparkles" size={20} stroke={1.7} /></span>
           <h3>Ask your database</h3>
           <p>Describe what you need in plain words and get a query back. It can also explain, speed up or fix the query in your editor.</p>
-          <span class="about">{ws.conn.kind || ws.conn.driver}{ws.dbName && ws.conn.driver !== 'sqlite' ? ` · ${ws.dbName}` : ''} · {count} {ws.noun}{count === 1 ? '' : 's'}</span>
+          <span class="about">{ws.conn.kind || ws.conn.driver}{ws.dbName && !isFile(ws.conn.driver) ? ` · ${ws.dbName}` : ''} · {count} {ws.noun}{count === 1 ? '' : 's'}</span>
           <div class="ideas">
             {#each SUGGESTIONS as s (s)}<button disabled={ai.busy} onclick={() => submit(s)}>{s}<Icon name="send" size={13} /></button>{/each}
           </div>
-          <p class="note">It sees names and column types, never your rows. Nothing runs until you run it.</p>
+          <p class="note">It sees names and column types, never your rows. Nothing runs until you press Run.</p>
         </div>
       {/each}
       {#if ai.busy}
@@ -486,8 +575,29 @@
   .code pre :global(.str) { color: var(--str); }
   .code pre :global(.num) { color: var(--accent); }
   .code pre :global(.com) { color: var(--text-3); font-style: italic; }
-  .code div { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--border-soft); background: var(--sunken); }
-  .code div span { flex: 1; color: var(--text-3); font-size: 11px; font-weight: 600; }
+  .code > div:first-child { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--border-soft); background: var(--sunken); }
+  .tbl { position: relative; }
+  .veil { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; color: var(--text-2); background: color-mix(in srgb, var(--surface) 70%, transparent); backdrop-filter: blur(1px); }
+  .out { max-height: 240px; overflow: auto; border-top: 1px solid var(--border-soft); background: var(--surface); }
+  .out table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 12px; }
+  .out th, .out td { padding: 0 12px; height: 26px; line-height: 16px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border-soft); border-right: 1px solid var(--border-soft); }
+  .out th:last-child, .out td:last-child { border-right: 0; }
+  .out th { position: sticky; top: 0; z-index: 1; font-weight: 600; color: var(--text-2); background: color-mix(in srgb, var(--sunken) 55%, var(--surface)); border-bottom-color: var(--border); }
+  .out td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .out tbody tr:nth-child(even) td { background: var(--row-alt); }
+  .out tbody tr:hover td { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+  .out td.nul { color: var(--text-3); font-style: italic; }
+  p.out.err { margin: 0; padding: 8px 12px; color: var(--danger, #d33); font-size: 12px; white-space: pre-wrap; }
+  .file { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--sunken); }
+  .file > span { flex: 1; min-width: 0; font-size: 12px; }
+  .file small { display: block; color: var(--text-3); font-size: 11px; }
+  .sqlview { margin-bottom: 12px; font-size: 11px; color: var(--text-3); }
+  .sqlview summary { cursor: pointer; }
+  .sqlview pre { margin: 6px 0 0; padding: 8px 10px; overflow-x: auto; font-size: 12px; line-height: 1.6; border: 1px solid var(--border-soft); border-radius: 10px; color: var(--text); }
+  .code .meta { display: flex; align-items: center; justify-content: space-between; }
+  .code .meta span { flex: 1; }
+  .code .meta { margin: 0; padding: 4px 12px; color: var(--text-3); font-size: 11px; }
+  .code > div:first-child span { flex: 1; color: var(--text-3); font-size: 11px; font-weight: 600; }
 
   .group { margin-top: 12px; }
   .group summary { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; color: var(--text-3); font-size: 12.5px; list-style: none; cursor: pointer; }

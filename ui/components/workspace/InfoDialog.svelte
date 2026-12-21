@@ -1,7 +1,7 @@
 <script lang="ts">
   // Connection details window (the ⓘ in the workspace header): server, status, size, uptime, address.
   import { ws } from '../../lib/workspace.svelte';
-  import { address, bytes, kindColor, kindOf, tagColor, uptime } from '../../lib/kinds';
+  import { address, bytes, isFile, kindColor, kindOf, tagColor, uptime } from '../../lib/kinds';
   import Badge from '../shared/Badge.svelte';
   import Modal from '../shared/Modal.svelte';
   import Icon from '../icons/Icon.svelte';
@@ -37,18 +37,18 @@
   <div class="stats">
     <div><small>Size</small><b>{info?.size ? bytes(+info.size) : '—'}</b></div>
     <div><small>Uptime</small><b>{info?.uptime ? uptime(+info.uptime) : '—'}</b></div>
-    <div><small>{ws.mongo ? 'Collections' : ws.graph ? 'Labels & types' : 'Tables'}</small><b>{tables.toLocaleString()}</b></div>
+    <div><small>{ws.mongo ? 'Collections' : ws.graph ? 'Labels & types' : ws.search ? 'Indexes' : ws.kv ? 'Keys' : 'Tables'}</small><b>{tables.toLocaleString()}</b></div>
   </div>
 
   <dl class="facts">
     <div class="fact">
-      <dt><Icon name={conn.driver === 'sqlite' ? 'folder' : 'link'} size={14} />{conn.driver === 'sqlite' ? 'File' : 'Address'}</dt>
+      <dt><Icon name={isFile(conn.driver) ? 'folder' : 'link'} size={14} />{isFile(conn.driver) ? 'File' : 'Address'}</dt>
       <dd class="mono sel-text">{address(conn)}</dd>
       <button type="button" class="copy" onclick={copyAddress} aria-label="Copy address" data-tip={copied ? 'Copied' : 'Copy'} data-tip-pos="end">
         <Icon name={copied ? 'check' : 'copy'} stroke={copied ? 2.4 : 2} />
       </button>
     </div>
-    {#if conn.driver !== 'sqlite'}
+    {#if !isFile(conn.driver)}
       <div class="fact"><dt><Icon name="database" size={14} />Database</dt><dd class="mono">{ws.dbName || '—'}</dd></div>
       {#if ws.schemas.current}<div class="fact"><dt><Icon name="table" size={14} />Schema</dt><dd class="mono">{ws.schemas.current}</dd></div>{/if}
       <div class="fact"><dt><Icon name="plug" size={14} />User</dt><dd class="mono">{conn.user || '—'}</dd></div>

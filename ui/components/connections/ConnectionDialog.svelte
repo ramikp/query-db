@@ -3,7 +3,7 @@
   import { vault } from '../../lib/platform';
   import Icon from '../icons/Icon.svelte';
   import { api, errMsg, type Conn } from '../../lib/api';
-  import { kindColor, kindOf, parseUrl, tagColor, type Prefill } from '../../lib/kinds';
+  import { HTTP_DRIVERS, TOKEN_HOSTS, isFile, kindColor, kindOf, parseUrl, tagColor, urlExample, type Prefill } from '../../lib/kinds';
   import { allTags } from '../../lib/tags.svelte';
   import NewTag from '../shared/NewTag.svelte';
   import Badge from '../shared/Badge.svelte';
@@ -33,7 +33,10 @@
   let user = $state(init.seed?.user ?? '');
   let database = $state(init.seed?.database ?? '');
   let password = $state(init.prefill?.password ?? '');
-  let srv = $state(!!init.seed?.srv);
+  // https by default for the HTTP drivers (TLS mode "System CA"); everything else starts unencrypted
+  let srv = $state(init.seed ? !!init.seed.srv : HTTP_DRIVERS.includes(kindOf(init.preKind || 'PostgreSQL').driver ?? ''));
+  let tls = $state<'' | 'custom' | 'insecure'>(init.conn?.tls ?? '');
+  let caCert = $state(init.conn?.ca_cert ?? '');
   let status = $state({ text: '', cls: '' });
   let deleteArmed = $state(false);
   let busy = $state<'' | 'save' | 'connect' | 'test'>('');
@@ -44,9 +47,19 @@
   const toggle = (t: string) => (tags = tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t]);
 
   const k = $derived(kindOf(kind));
-  const lite = $derived(k.driver === 'sqlite');
+  const lite = $derived(isFile(k.driver ?? ''));
   const mongo = $derived(k.driver === 'mongodb');
   const neo = $derived(k.driver === 'neo4j');
+  const kv = $derived(k.driver === 'redis');
+  const ms = $derived(k.driver === 'mssql');
+  const ora = $derived(k.driver === 'oracle');
+  const db2 = $derived(k.driver === 'db2');
+  const hana = $derived(k.driver === 'hana');
+  const fb = $derived(k.driver === 'firebird');
+  const example = $derived(urlExample(k));
+  const rest = $derived(HTTP_DRIVERS.includes(k.driver ?? '')); // http(s): TLS checkbox
+  const hosted = $derived(TOKEN_HOSTS[k.driver ?? '']); // API-token services: no port or TLS choice
+  const os = $derived(['opensearch', 'druid', 'turso'].includes(k.driver ?? '')); // no database field
 
   // Paste a URL (postgres://user:pass@host:5432/db, a SQLite path…) and the fields below fill in from it.
   let url = $state('');
@@ -54,7 +67,7 @@
   function fromUrl() {
     if (!url.trim()) return void (urlNote = null);
     const p = parseUrl(url);
-    if (!p) return void (urlNote = { text: 'Not a URL QueryDB can read. Start it with postgres://, mysql://, mariadb://, mongodb://, neo4j:// or bolt://, or paste a SQLite file path.', ok: false });
+    if (!p) return void (urlNote = { text: 'Not a URL QueryDB can read. Start it with postgres://, mysql://, mariadb://, mongodb://, neo4j://, bolt://, redis://, sqlserver://, oracle://, db2://, firebird:// or hdbsql://, or paste a SQLite or DuckDB file path.', ok: false });
     // keep a more specific kind (Supabase, Neon…) when the URL is for the same driver
     if (kindOf(p.kind).driver !== k.driver) kind = p.kind;
     if (!name.trim()) name = p.name;
@@ -70,7 +83,9 @@
   const current = (): Conn => ({
     id: savedId, name: name.trim(), driver: k.driver ?? 'postgres', kind, tags: [...tags], folder: folder.trim(), // only kinds with a driver get here
     host: host.trim(), port: port.trim() || String(k.port ?? ''), user: user.trim() || k.user || '', database: database.trim(),
-    srv: (mongo || neo) && srv,
+    srv: (mongo || neo || rest || kv || ms || ora || db2 || hana) && srv,
+    tls: rest && !hosted && srv ? tls : '',
+    ca_cert: rest && !hosted && srv && tls === 'custom' ? caCert.trim() : '',
   });
   // null = keep the stored password (edit mode, field left empty)
   const pw = () => (conn && !password ? null : password);
@@ -136,10 +151,10 @@
     </header>
 
     <div class="body">
-      {#if !conn}
+      {#if !conn && example}
         <div class="url">
           <input class="mono" bind:value={url} oninput={fromUrl} aria-label="Connection string (optional)" spellcheck="false"
-            placeholder="Paste connection string: {lite ? (k.label === 'SQLite' ? '~/data/app.sqlite' : '~/data/exports') : mongo ? 'mongodb+srv://user:pass@host/db' : neo ? 'neo4j+s://user:pass@host' : 'postgres://user:pass@host:5432/db'}" />
+            placeholder="Paste connection string: {example}" />
           {#if urlNote}<small class:ok={urlNote.ok} class:err={!urlNote.ok}>{urlNote.text}</small>{/if}
         </div>
         <div class="or">or fill in manually</div>
@@ -167,11 +182,11 @@
       </div>
 
       {#if lite}
-        <h3>{k.label === 'SQLite' ? 'Database file' : 'Data folder or file'}</h3>
+        <h3>{k.label === 'SQLite' || k.label === 'DuckDB' ? 'Database file' : 'Data folder or file'}</h3>
         <div class="card">
           <label class="row">
             <span>File</span>
-            <input class="mono" bind:value={database} placeholder={k.label === 'SQLite' ? '~/Documents/app.sqlite' : '~/Documents/exports (folder or single file)'} />
+            <input class="mono" bind:value={database} placeholder={k.label === 'SQLite' ? '~/Documents/app.sqlite' : k.label === 'DuckDB' ? '~/Documents/analytics.duckdb' : '~/Documents/exports (folder or single file)'} />
           </label>
         </div>
         <small>An absolute path, or one starting with ~/</small>
@@ -180,18 +195,45 @@
         <div class="card">
           <label class="row">
             <span>Host</span>
-            <input bind:value={host} placeholder={mongo && srv ? 'cluster0.ab1cd.mongodb.net' : 'localhost'} />
+            <input bind:value={host} placeholder={hosted?.host ?? (mongo && srv ? 'cluster0.ab1cd.mongodb.net' : 'localhost')} />
           </label>
-          {#if !(mongo && srv)}
+          {#if !(mongo && srv) && !hosted}
             <label class="row">
               <span>Port</span>
               <input bind:value={port} inputmode="numeric" placeholder={String(k.port ?? '')} />
             </label>
           {/if}
-          <label class="row">
-            <span>Database</span>
-            <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : neo ? 'default: neo4j' : 'optional'} />
+          {#if !os}<label class="row">
+            <span>{ora ? 'Service' : 'Database'}</span>
+            <input class="mono" bind:value={database} placeholder={mongo ? 'database to browse (default: test)' : neo ? 'default: neo4j' : kv ? 'database number (default 0)' : ms ? 'optional (default: master)' : ora ? 'service name, e.g. FREEPDB1' : db2 ? 'database name, e.g. SAMPLE' : hana ? 'tenant database (optional)' : fb ? 'database path or alias, e.g. employee' : hosted?.db || (k.driver === 'trino' ? 'catalog.schema' : k.driver === 'clickhouse' ? 'default' : 'optional')} />
           </label>
+          {/if}
+          {#if rest && !hosted}
+            <div class="row">
+              <span id="tls-label">TLS</span>
+              <div class="seg" role="radiogroup" aria-labelledby="tls-label">
+                {#each [['system', 'System CA'], ['custom', 'Custom CA'], ['insecure', 'Insecure'], ['off', 'Off']] as [v, label] (v)}
+                  <button type="button" role="radio" class:warn={v === 'insecure' || v === 'off'} aria-checked={(srv ? tls || 'system' : 'off') === v}
+                    onclick={() => { srv = v !== 'off'; tls = v === 'custom' || v === 'insecure' ? v : ''; }}>{label}</button>
+                {/each}
+              </div>
+            </div>
+            <small class="hint" class:err={!srv || tls === 'insecure'}>
+              {#if !srv}Traffic and the password are sent unencrypted. Only for local clusters.
+              {:else if tls === 'custom'}Trust certificates signed by your own CA (a .pem file).
+              {:else if tls === 'insecure'}The certificate isn't checked, so the server can't be verified. Use for testing only.
+              {:else}Verify the certificate against the operating system's trusted CAs.{/if}
+            </small>
+            {#if srv && tls === 'custom'}
+              <label class="row">
+                <span>CA Cert</span>
+                <input class="mono" bind:value={caCert} placeholder="C:\certs\ca.pem" />
+              </label>
+            {/if}
+          {/if}
+          {#if (kv || ms || ora || db2 || hana) && !hosted}
+            <label class="row check"><span>{ms ? "Cert" : "TLS"}</span><input type="checkbox" bind:checked={srv} /> {hana ? 'Use TLS (HANA Cloud: port 443)' : db2 ? 'Use SSL' : ora ? 'Encrypted listener (tcps://)' : ms ? 'Trust the server certificate (local or self-signed servers)' : kv ? 'Use TLS (rediss://)' : 'Use https://'}</label>
+          {/if}
           {#if neo}
             <label class="row check"><span>TLS</span><input type="checkbox" bind:checked={srv} /> Encrypted (neo4j+s://), for Aura</label>
           {/if}
@@ -204,11 +246,11 @@
         <div class="card">
           <label class="row">
             <span>User</span>
-            <input bind:value={user} placeholder={k.user || 'user name'} />
+            <input bind:value={user} placeholder={hosted?.user || k.user || 'user name'} />
           </label>
           <label class="row">
             <span>Password</span>
-            <input type="password" bind:value={password} placeholder={conn ? 'Unchanged' : 'password'} />
+            <input type="password" bind:value={password} placeholder={conn ? 'Unchanged' : hosted ? 'API token' : 'password'} />
           </label>
         </div>
         <small class="vault"><Icon name="lock" size={11} />Stored in your {vault}.</small>
@@ -216,11 +258,12 @@
     </div>
 
     <footer>
+      {#if status.text}<p class="status {status.cls} sel-text" role="status">{status.text}</p>{/if}
       {#if conn}
         <button type="button" class="ghost danger" onclick={remove}><Icon name="trash" size={14} />{deleteArmed ? 'Click again to delete' : 'Delete'}</button>
       {/if}
+      <span class="spacer"></span>
       <button type="button" class="ghost" disabled={!!busy} onclick={test}>{#if busy === 'test'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{:else}<Icon name="plug" size={14} />{/if}Test</button>
-      <p class="status {status.cls} sel-text" role="status">{status.text}</p>
       <button type="button" class="ghost" disabled={!!busy} onclick={() => save(false)}>{#if busy === 'save'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{:else}<Icon name="check" size={14} stroke={2.2} />{/if}Save</button>
       <button type="submit" class="primary" disabled={!!busy}>{#if busy === 'connect'}<Icon name="loader" size={14} stroke={2.4} class="spin" />{:else}<Icon name="play" size={13} stroke={2.2} />{/if}Connect</button>
     </footer>
@@ -280,14 +323,24 @@
   .check { color: var(--text-2); font-size: 12.5px; cursor: pointer; }
   .check input { flex: none; width: 15px; height: 15px; margin: 0 -4px 0 0; accent-color: var(--accent); }
 
+  /* Segmented control: one pill track, the chosen segment raised; the risky ones turn red when chosen. */
+  .seg { flex: 1; display: flex; gap: 2px; margin: 6px 0; padding: 2px; border-radius: 9px; background: var(--sunken); }
+  .seg button { flex: 1; height: 28px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .seg button:hover:not([aria-checked='true']) { color: var(--text); }
+  .seg button[aria-checked='true'] { background: var(--surface); color: var(--text); font-weight: 500; box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.08); }
+  .seg button.warn[aria-checked='true'] { color: var(--danger); }
+  .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .hint { display: block; padding: 0 14px 10px; border-top: 1px solid var(--border-soft); padding-top: 8px; }
+
   .envs { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; }
   .envs .tag { height: 20px; border: 0; font-family: inherit; cursor: pointer; opacity: 0.6; }
   .envs .tag:hover { opacity: 1; }
   .envs .tag.on { opacity: 1; box-shadow: 0 0 0 1.5px var(--t); }
 
-  footer { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border-soft); }
-  /* Test result, beside the buttons; long driver errors wrap and scroll. */
-  .status { flex: 1; min-width: 0; max-height: 72px; overflow-y: auto; margin: 0; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+  footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border-soft); }
+  .spacer { flex: 1; }
+  /* Test result on its own line above the buttons; long driver errors wrap and scroll. */
+  .status { flex: 1 1 100%; min-width: 0; max-height: 72px; overflow-y: auto; margin: 0; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
   .status.ok { color: var(--ok); }
   .status.err { color: var(--danger); }
   .ghost, .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
