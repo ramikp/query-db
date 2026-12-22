@@ -1,6 +1,6 @@
 <script lang="ts">
   // Start screen: brand panel on the left; on the right a search over saved connections.
-  // Recent connections by default; All or Folders swap in every saved one, with tag chips to filter.
+  // Recent connections by default; All shows every saved one as a folder tree. Tags filter from a menu in the search bar.
   // Search always looks through all of them. ↑/↓ move, Enter opens (⌘1–⌘9 too, unlabelled), the pencil (hover) edits.
   // Pasting a connection URL here skips the search and opens New connection filled in from it.
   import { keys, mod, vault } from '../lib/platform';
@@ -176,14 +176,9 @@
     <!-- With nothing saved there is no header (the empty state has the buttons; ⌘N and ⌘O still work), so the theme switch sits in the corner. -->
     {#if !conns.length}<span class="corner"><ThemeToggle compact /></span>{/if}
     <div class="launcher" class:nav role="presentation" onmouseleave={() => { nav = false; picked = list[0]?.id ?? null; }}>
+      <!-- Search and list are one panel: the search bar is its top row. -->
+      <div class="panel">
       {#if conns.length}
-        <header class="top">
-          <div>
-            <h2>Connections</h2>
-            <p>Open a saved database, or add a new one from the bar below.</p>
-          </div>
-          <p class="stats">{conns.length} {conns.length === 1 ? 'connection' : 'connections'}{#if openIds.length}<span class="pill"><i></i>{openIds.length} connected</span>{/if}</p>
-        </header>
 
         <div class="filters">
           <label class="search">
@@ -239,7 +234,7 @@
           {@const live = openIds.includes(c.id)}
           {#each heads(i) as h (h.p)}
             <button type="button" class="folder" style:--d={h.d} aria-expanded={opened.includes(h.p)} onclick={() => fold(h.p)}>
-              <span class="tw"><Icon name="chevron" size={14} class={opened.includes(h.p) ? '' : 'shut'} /></span><span class="ftile"><Icon name="folder" size={16} stroke={1.8} /></span><b>{h.name}</b><span class="meta">{#if subs(h.p)}<span>{subs(h.p)} {subs(h.p) === 1 ? 'folder' : 'folders'}</span>{/if}<span>{inside(h.p)} {inside(h.p) === 1 ? 'connection' : 'connections'}</span></span>
+              <span class="tw"><Icon name="chevron" size={14} class={opened.includes(h.p) ? '' : 'shut'} /></span><span class="ftile"><Icon name="folder" size={16} stroke={1.8} /></span><span class="ftxt"><b>{h.name}</b><span class="meta">{#if subs(h.p)}<span>{subs(h.p)} {subs(h.p) === 1 ? 'folder' : 'folders'}</span>{/if}<span>{inside(h.p)} {inside(h.p) === 1 ? 'connection' : 'connections'}</span></span></span>
             </button>
           {/each}
           {#if list.includes(c)}
@@ -286,6 +281,7 @@
             {/if}
           </div>
         {/each}
+      </div>
       </div>
 
       {#if error}<p class="error sel-text" role="alert">{error}</p>{/if}
@@ -343,13 +339,9 @@
   .corner { position: absolute; top: 14px; right: 16px; z-index: 1; display: flex; }
 
   /* Right side: a tinted page with white cards on it. Content is capped so wide windows don't stretch the grid. */
-  .side { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sunken); border-left: 1px solid var(--border-soft); }
+  .side { --panel: var(--surface); /* the whole right side is white */ position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-left: 1px solid var(--border-soft); }
   .launcher { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
 
-  .top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 20px 0; }
-  .top .stats { display: flex; align-items: center; gap: 10px; margin: 0; }
-  .top p { margin: 4px 0 0; font-size: 13px; color: var(--text-3); }
-  .top h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.025em; }
   footer { flex: none; display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 0 20px; border-top: 1px solid var(--hover); background: var(--hover); }
   footer button { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border: 0; border-radius: 8px; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
   footer button:hover { background: var(--hover); color: var(--text); }
@@ -360,12 +352,13 @@
   footer .menu { top: auto; right: auto; bottom: calc(100% + 6px); left: 0; min-width: 230px; }
   .menu small { font-size: 11px; color: var(--text-3); }
 
-  .filters { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px 6px; }
+  .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .filters { flex: none; display: flex; }
   .search {
-    flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 5px 0 18px; border: 1px solid var(--border); border-radius: 999px;
-    background: var(--surface); color: var(--text-3);
+    flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 8px 0 18px;
+    border-bottom: 1px solid var(--border-soft); color: var(--text-3);
   }
-  .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow); }
+  .search:focus-within { border-bottom-color: var(--border); }
   .search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 14.5px; }
   .search input::placeholder { color: var(--text-3); }
   .clear { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--text-3); color: var(--surface); cursor: pointer; }
@@ -394,7 +387,7 @@
   .search .menu .tag { font-size: 10px; }
 
 
-  .body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); grid-auto-rows: min-content; gap: 12px; align-content: start; padding: 10px 20px 20px; }
+  .body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); grid-auto-rows: min-content; gap: 12px; align-content: start; padding: 10px 10px 12px; }
 
   /* Recent: one connection per line */
   .body.list { grid-template-columns: 1fr; gap: 8px; }
@@ -402,33 +395,35 @@
   .list .id { flex: 1; padding-right: 0; }
   .list .foot { margin-top: 0; flex: none; gap: 16px; }
   .list .tools { top: 50%; transform: translateY(-50%); }
+  /* Recent and search results: plain rows like the tree, no card borders; a soft highlight on hover. */
+  .body.list:not(.tree) { gap: 2px; }
+  .list:not(.tree) .conn { min-height: 56px; padding: 8px 12px; border-color: transparent; border-radius: 10px; background: none; }
+  .list:not(.tree) .row.on:hover .conn, .launcher.nav .list:not(.tree) .row.on .conn { border-color: transparent; background: var(--hover); box-shadow: none; }
+  .list:not(.tree) .tools { background: var(--hover); }
 
   /* Folder tree: each top-level folder is one soft card holding its connections (and sub-folders), so the groups read at a glance.
      Folders get an orange tile, connections a tile in their database's colour; children step in by the chevron's width. */
-  .body.tree { gap: 0; }
+  .body.tree { display: flex; flex-direction: column; gap: 0; padding-top: 4px; }
   .group:not(.card) { display: contents; }
-  /* The groups stack into one white panel, a hairline between them. */
-  .group.card { display: flex; flex-direction: column; gap: 4px; padding: 3px 6px; border: solid var(--border-soft); border-width: 0 1px; background: var(--surface); }
-  .group.card:first-child { padding-top: 6px; border-top-width: 1px; border-radius: 16px 16px 0 0; }
-  .group.card:last-child { padding-bottom: 6px; border-bottom-width: 1px; border-radius: 0 0 16px 16px; }
-  .group.card:only-child { border-radius: 16px; }
+  /* The folder groups stack inside the panel, a hairline between them. */
+  .group.card { display: flex; flex-direction: column; gap: 4px; padding: 3px 4px; }
   .group.card + .group.card::before { content: ''; height: 1px; margin: 0 6px 1px; background: var(--border-soft); }
   .tree .row { margin-left: calc(var(--d, 0) * 26px); }
-  .tree .conn { min-height: 44px; padding: 3px 10px; gap: 12px; border-color: transparent; border-radius: 10px; background: none; }
-  .tree .txt { flex-direction: row; align-items: baseline; gap: 10px; }
-  .tree .txt b { font-size: 14.5px; font-weight: 500; }
-  .tree .where { font-size: 12px; }
+  .tree .conn { min-height: 52px; padding: 4px 10px; gap: 12px; border-color: transparent; border-radius: 10px; background: none; }
+  .tree .txt b { font-size: 14px; }
   .tree .row.on:hover .conn, .launcher.nav .tree .row.on .conn { border-color: transparent; background: var(--hover); box-shadow: none; }
   .tree .tools { top: 50%; background: var(--hover); }
   .dbi { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, currentColor 12%, transparent); }
-  .folder { display: flex; align-items: center; gap: 8px; width: 100%; height: 46px; padding: 0 12px 0 calc(6px + var(--d, 0) * 26px); border: 0; border-radius: 10px; background: none; font: inherit; color: var(--text); cursor: pointer; }
+  .folder { display: flex; align-items: center; gap: 8px; width: 100%; height: 52px; padding: 0 12px 0 calc(6px + var(--d, 0) * 26px); border: 0; border-radius: 10px; background: none; font: inherit; color: var(--text); cursor: pointer; }
   .folder:hover { background: var(--hover); }
   .folder:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .folder .tw { flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--text-3); }
   .folder :global(.shut) { transform: rotate(-90deg); }
   .ftile { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--bolt) 16%, transparent); color: color-mix(in srgb, var(--bolt) 85%, var(--text)); }
-  .folder b { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
-  .folder .meta { margin-left: auto; display: flex; gap: 14px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  /* Same two lines as a connection: the name, then a muted line (here the counts). */
+  .ftxt { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; }
+  .folder b { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+  .folder .meta { display: flex; gap: 8px; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
   /* Card: logo (green dot when still connected), name and where, then last used and tags. Picked takes the database's brand colour. */
   .row { position: relative; display: flex; }
