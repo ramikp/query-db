@@ -11,6 +11,7 @@
   import ConnectionDialog from './components/connections/ConnectionDialog.svelte';
   import Workspace from './pages/Workspace.svelte';
   import { ws } from './lib/workspace.svelte';
+  import { storeChats } from './lib/ai-chats';
   import { initStore } from './lib/store';
 
   // Pages: home (Welcome: every saved connection) → workspace.
@@ -18,6 +19,8 @@
   type Screen = 'home' | 'main';
   let screen = $state<Screen>('home');
   let conns = $state<Conn[]>([]);
+  // every folder in use, parents included ("A/B" gives "A" and "A/B"), for the dialog's Folder suggestions
+  const folders = $derived([...new Set(conns.flatMap((c) => (c.folder ?? '').split('/').map((s) => s.trim()).filter(Boolean).map((_, i, a) => a.slice(0, i + 1).join('/'))))].sort());
   let loaded = $state(false);
   let error = $state('');
   let dialog = $state<{ conn: Conn | null; kind?: string; prefill?: Prefill } | null>(null);
@@ -95,6 +98,18 @@
       const next = openIds.at(-1);
       if (next) await openHere(next);
       else go('home');
+    }
+  }
+
+  /** Deletes a saved connection (and its AI chats), closing it first if it is open. */
+  async function remove(c: Conn) {
+    try {
+      if (openIds.includes(c.id)) await closeConn(c.id);
+      await api.deleteConnection(c.id);
+      storeChats(c.id, []);
+      await reload();
+    } catch (e) {
+      error = errMsg(e);
     }
   }
 
@@ -239,6 +254,7 @@
           onopenfolder={() => openFile(true)}
           onopen={openHere}
           onedit={(c) => edit(c)}
+          ondelete={remove}
         />
       {/if}
     </div>
@@ -257,6 +273,7 @@
         conn={dialog.conn}
         kind={dialog.kind}
         prefill={dialog.prefill}
+        folders={folders}
         onchange={() => newConnection()}
         onclose={() => (dialog = null)}
         onsaved={async (c, connect) => {

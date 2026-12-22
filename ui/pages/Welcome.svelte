@@ -1,6 +1,6 @@
 <script lang="ts">
   // Start screen: brand panel on the left; on the right a search over saved connections.
-  // Recent connections by default; All connections (footer) swaps in every saved one, with tag chips to filter.
+  // Recent connections by default; All or Folders swap in every saved one, with tag chips to filter.
   // Search always looks through all of them. ↑/↓ move, Enter opens (⌘1–⌘9 too, unlabelled), the pencil (hover) edits.
   // Pasting a connection URL here skips the search and opens New connection filled in from it.
   import { keys, mod, vault } from '../lib/platform';
@@ -15,7 +15,7 @@
   import { check, type Update } from '@tauri-apps/plugin-updater';
   import { relaunch } from '@tauri-apps/plugin-process';
 
-  let { conns, openIds, error, onnew, onurl, onopenfile, onopenfolder, onopen, onedit }: {
+  let { conns, openIds, error, onnew, onurl, onopenfile, onopenfolder, onopen, onedit, ondelete }: {
     conns: Conn[]; // every saved connection, most recently used first
     openIds: string[]; // still connected in the background
     error: string;
@@ -25,6 +25,7 @@
     onopenfolder: () => void;
     onopen: (id: string) => Promise<void>;
     onedit: (c: Conn) => void;
+    ondelete: (c: Conn) => void; // asked twice here: the trash turns into “Delete?” first
   } = $props();
 
   let q = $state('');
@@ -33,6 +34,9 @@
   let listEl = $state<HTMLDivElement>();
   let version = $state('');
   let opening = $state(false); // the Open menu
+  let tagMenu = $state(false); // the tag filter menu
+  let armed = $state<string | null>(null); // the card whose trash is waiting for a second click
+  let nav = $state(false); // the keyboard is driving: show the picked card even when the pointer is elsewhere
   const SUPPORTED = ['PostgreSQL', 'MySQL', 'MariaDB', 'SQLite', 'MongoDB', 'Neo4j', 'OpenSearch', 'Apache Druid', 'Elasticsearch', 'ClickHouse', 'Trino', 'Turso (libSQL)', 'Amazon Redshift', 'Supabase'];
   if (isDesktop) getVersion().then((v) => (version = v), () => {});
 
@@ -55,41 +59,52 @@
     }
   }
 
-  let tree = $state(localStorage.getItem('querydb.welcomeTree') === '1'); // flat list, or folders you can collapse
-  const setTree = (v: boolean) => { tree = v; localStorage.setItem('querydb.welcomeTree', v ? '1' : '0'); };
-  let shut = $state<string[]>([]); // collapsed folders
-  let tag = $state('All');
+  let opened = $state<string[]>([]); // expanded folders: every folder starts collapsed
+  let picks = $state<string[]>([]); // tags chosen in the filter: a connection with any of them is shown
   let recentOnly = $state(true);
-  const showAll = $derived(!recentOnly || tree); // Tree always lists every connection
+  const showAll = $derived(!recentOnly); // All is the folder view; Recent is a flat list
   const RECENT = 6;
   const tags = $derived(allTags(conns.flatMap((c) => c.tags)).filter((t) => conns.some((c) => c.tags.includes(t))));
   const found = $derived(
     q.trim() || showAll
       ? conns.filter(
-          (c) => (!showAll || tag === 'All' || c.tags.includes(tag))
+          (c) => (!showAll || !picks.length || c.tags.some((t) => picks.includes(t)))
             && (!q.trim() || `${c.name} ${c.kind} ${c.host} ${c.database} ${c.tags.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase())),
         )
       : conns.slice(0, RECENT),
   );
-  // All view, no search: grouped by folder (unfiled first), with a header above each folder's first row.
-  const grouped = $derived(tree && !q.trim());
+  // All view, no search: every connection on one page as a folder tree (folders first, unfiled last).
+  const grouped = $derived(showAll && !q.trim());
   // A folder is a path: "Client A/Prod" sits inside "Client A".
   const segs = (c?: Conn) => (c?.folder ?? '').split('/').map((s) => s.trim()).filter(Boolean);
-  const paths = (c?: Conn) => segs(c).map((_, d, a) => a.slice(0, d + 1).join('/'));
+  const paths = (c?: Conn) => segs(c).map((_, d, a) => a.slice(0, d + 1).join('/')); // every folder a connection sits in, outermost first
   const byPath = (a: Conn, b: Conn) => {
     const [x, y] = [segs(a), segs(b)];
+    if (!x.length || !y.length) return +!x.length - +!y.length; // unfiled connections go last
     for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i].localeCompare(y[i]);
-    return x.length - y.length;
+    return y.length - x.length; // inside a folder: sub-folders first, then its own connections
   };
   const shown = $derived(grouped ? [...found].sort(byPath) : found);
-  const list = $derived(grouped ? shown.filter((c) => !paths(c).some((p) => shut.includes(p))) : shown); // what ↑/↓ and ⌘1–9 walk
-  /** Folder headers that start above row i, unless an enclosing folder is collapsed. */
+  /** In the tree each top-level folder (and the unfiled rest) is one card; otherwise everything is a single plain group. */
+  const groups = $derived.by(() => {
+    const out: { key: string; items: { c: Conn; i: number }[] }[] = [];
+    shown.forEach((c, i) => {
+      const key = grouped ? (segs(c)[0] ?? '') : '';
+      if (out.at(-1)?.key === key) out.at(-1)!.items.push({ c, i });
+      else out.push({ key, items: [{ c, i }] });
+    });
+    return out;
+  });
+  const list = $derived(grouped ? shown.filter((c) => !paths(c).some((p) => !opened.includes(p))) : shown); // what ↑/↓ and ⌘1–9 walk
+  /** The folder rows that start above row i (outer to inner), unless an outer folder is collapsed. */
   const heads = (i: number) => {
     if (!grouped) return [];
     const [now, was] = [paths(shown[i]), paths(shown[i - 1])];
-    return now.flatMap((p, d) => (p !== was[d] && !now.slice(0, d).some((a) => shut.includes(a)) ? [{ p, d, name: segs(shown[i])[d] }] : []));
+    return now.flatMap((p, d) => (p !== was[d] && !now.slice(0, d).some((a) => !opened.includes(a)) ? [{ p, d, name: segs(shown[i])[d] }] : []));
   };
-  const fold = (f: string) => (shut = shut.includes(f) ? shut.filter((x) => x !== f) : [...shut, f]);
+  const inside = (p: string) => shown.filter((x) => paths(x).includes(p)).length; // connections in a folder, sub-folders included
+  const subs = (p: string) => new Set(shown.flatMap(paths).filter((x) => x.startsWith(p + '/'))).size; // folders inside it, at any depth
+  const fold = (f: string) => (opened = opened.includes(f) ? opened.filter((x) => x !== f) : [...opened, f]);
 
   $effect(() => {
     if (!list.some((c) => c.id === picked)) picked = list[0]?.id ?? null;
@@ -112,6 +127,7 @@
   }
 
   function onkeydown(ev: KeyboardEvent) {
+    nav = true;
     if (ev.key === 'Enter') {
       ev.preventDefault();
       const p = parseUrl(q); // typed rather than pasted
@@ -157,14 +173,19 @@
   </aside>
 
   <section class="side">
-    <!-- With nothing saved there is no footer (the empty state has the buttons; ⌘N and ⌘O still work), so the theme switch sits in the corner. -->
+    <!-- With nothing saved there is no header (the empty state has the buttons; ⌘N and ⌘O still work), so the theme switch sits in the corner. -->
     {#if !conns.length}<span class="corner"><ThemeToggle compact /></span>{/if}
-    <div class="launcher" role="presentation" onmouseleave={() => (picked = list[0]?.id ?? null)}>
-      <!-- Search (a filled field); below, a Recent | All segmented control and tag filters. -->
-      <!-- Search bar edge to edge, with the Recent | All switch inside it on the right. Tag filters below, on All only. -->
+    <div class="launcher" class:nav role="presentation" onmouseleave={() => { nav = false; picked = list[0]?.id ?? null; }}>
       {#if conns.length}
-      <div class="head">
-        <div class="top">
+        <header class="top">
+          <div>
+            <h2>Connections</h2>
+            <p>Open a saved database, or add a new one from the bar below.</p>
+          </div>
+          <p class="stats">{conns.length} {conns.length === 1 ? 'connection' : 'connections'}{#if openIds.length}<span class="pill"><i></i>{openIds.length} connected</span>{/if}</p>
+        </header>
+
+        <div class="filters">
           <label class="search">
             <Icon name="search" size={15} />
             <!-- svelte-ignore a11y_autofocus -->
@@ -172,7 +193,7 @@
               bind:value={q}
               {onkeydown}
               {onpaste}
-              placeholder="Search connections"
+              placeholder="Search by name, host, database or tag"
               aria-label="Search connections"
               aria-controls="start-list"
               spellcheck="false"
@@ -180,85 +201,97 @@
               autofocus
             />
             {#if q}<button type="button" class="clear" aria-label="Clear search" onclick={() => (q = '')}><Icon name="close" size={10} stroke={2.6} /></button>{/if}
-            {#if conns.length && !tree}
-              <span class="seg" role="tablist" aria-label="Show">
-                <button type="button" role="tab" aria-selected={!showAll} class:on={!showAll} onclick={() => { recentOnly = true; tag = 'All'; }}>Recent</button>
-                <button type="button" role="tab" aria-selected={showAll} class:on={showAll} onclick={() => { recentOnly = false; tag = 'All'; }}>All <small>{conns.length}</small></button>
+          {#if showAll && tags.length}
+            <!-- Tag filter: a button in the bar; the chosen tag shows as a chip with a ✕. -->
+            <div class="menu-wrap" onfocusout={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) tagMenu = false; }}
+              onkeydown={(ev) => { if (ev.key === 'Escape') tagMenu = false; }} role="presentation">
+              <!-- Each chosen tag is a chip with its own ✕. The trigger stays the same button (+ once something is picked), so it keeps focus and the menu stays open while ticking. -->
+              <span class="tagbtn" class:on={picks.length}>
+                {#each picks as t (t)}
+                  <span class="tag chip" style:--t={tagColor(t)}>{t}<button type="button" class="cx" aria-label="Remove {t}" onclick={() => (picks = picks.filter((x) => x !== t))}><Icon name="close" size={8} stroke={3} /></button></span>
+                {/each}
+                <button type="button" class="trig" aria-label={picks.length ? 'Add a tag filter' : 'Tags'} aria-haspopup="true" aria-expanded={tagMenu} onclick={(ev) => { ev.currentTarget.focus(); tagMenu = !tagMenu; }}>
+                  {#if !picks.length}Tags<Icon name="chevron" size={12} />{:else}<Icon name="plus" size={13} stroke={2.2} />{/if}
+                </button>
               </span>
-            {/if}
-            <span class="seg views" role="group" aria-label="Layout">
-              <button type="button" class:on={!tree} aria-pressed={!tree} aria-label="List" data-tip="List" onclick={() => setTree(false)}><Icon name="rows" size={14} /></button>
-              <button type="button" class:on={tree} aria-pressed={tree} aria-label="Tree" data-tip="Tree (All view)" onclick={() => setTree(true)}><Icon name="tree" size={14} /></button>
-            </span>
-          </label>
-        </div>
-        {#if showAll && tags.length}
-          <div class="chips" role="group" aria-label="Filter by tag">
-            {#each tags as t (t)}
-              <button class="tag" class:on={tag === t} aria-pressed={tag === t} style:--t={tagColor(t)} onclick={() => (tag = tag === t ? 'All' : t)}>
-                {t}
-              </button>
-            {/each}
-          </div>
-        {/if}
-      </div>
-      {/if}
-
-      <div class="body" class:tree={grouped} id="start-list" bind:this={listEl} role="listbox" aria-label="Connections" aria-live="polite">
-          {#each shown as c, i (c.id)}
-            {@const live = openIds.includes(c.id)}
-            {#each heads(i) as h (h.p)}
-              <button type="button" class="folder" style:--d={h.d} aria-expanded={!shut.includes(h.p)} onclick={() => fold(h.p)}><Icon name="tri" size={11} class={shut.includes(h.p) ? 'shut' : ''} /><Icon name="folder" size={12} />{h.name}</button>
-            {/each}
-            {#if list.includes(c)}
-            <div class="row" style:--d={grouped ? segs(c).length : 0} class:on={c.id === picked} style:--k={kindColor(kindOf(c.kind))}>
-              <button type="button" role="option" class="conn" aria-selected={c.id === picked}
-                disabled={!!connecting && connecting !== c.id} aria-busy={connecting === c.id}
-                onmousemove={() => (picked = c.id)} onclick={() => open(c.id)}>
-                <span class="logo"><Badge kind={c.kind} />{#if live}<i class="live" title="Connected"></i>{/if}</span>
-                <span class="txt">
-                  <span class="line1">
-                    <b class="ellipsis">{c.name}</b>
-                    {#each c.tags as t (t)}<span class="tag" style:--t={tagColor(t)}>{t}</span>{/each}
-                  </span>
-                  <span class="line2">
-                    <span class="where ellipsis" title={c.kind || c.driver}>{isFile(c.driver) ? c.database : `${hostOf(c)}${c.database ? ` / ${c.database}` : ''}`}</span>
-                  </span>
-                </span>
-                <span class="end">
-                  {#if connecting === c.id}
-                    <span class="status" role="status"><Icon name="loader" size={13} class="spin" />Connecting…</span>
-                  {:else}
-                    <time class:connected={live}>{live ? 'Connected' : c.last_used ? ago(c.last_used) : 'Never opened'}</time>
-                  {/if}
-                </span>
-              </button>
-              <button type="button" class="edit" aria-label="Edit {c.name}" data-tip="Edit" data-tip-pos="end" onclick={() => onedit(c)}><Icon name="edit" size={14} /></button>
-            </div>
-            {/if}
-          {:else}
-            <div class="none">
-              {#if conns.length}
-                <p>No connection matches{q.trim() ? ` “${q.trim()}”` : ''}{tag !== 'All' ? ` in ${tag}` : ''}.</p>
-                <p class="sub"><button class="link" onclick={() => { q = ''; tag = 'All'; }}>Clear filters</button> or <button class="link" onclick={onnew}>add a new connection</button></p>
-              {:else}
-                <span class="empty-icon"><Icon name="database" size={34} stroke={1.6} /><i><Icon name="plus" size={14} stroke={2.6} /></i></span>
-                <h2>No connections yet</h2>
-                <p class="sub">Create your first connection to get started.</p>
-                <div class="empty-actions">
-                  <button class="primary" onclick={onnew}><Icon name="plus" size={15} stroke={2.4} />Create your first connection</button>
-                  <button onclick={onopenfile}><Icon name="table" size={15} />Open data file…</button>
-                  <button onclick={onopenfolder}><Icon name="folder" size={15} />Open data folder…</button>
+              {#if tagMenu}
+                <!-- Stays open so several tags can be ticked. -->
+                <div class="menu" role="group" aria-label="Filter by tag">
+                  {#each tags as t (t)}
+                    <button type="button" class:on={picks.includes(t)} aria-pressed={picks.includes(t)} onmousedown={(ev) => ev.preventDefault()} onclick={() => (picks = picks.includes(t) ? picks.filter((x) => x !== t) : [...picks, t])}><span class="tag" style:--t={tagColor(t)}>{t}</span>{#if picks.includes(t)}<Icon name="check" size={14} />{/if}</button>
+                  {/each}
                 </div>
               {/if}
             </div>
+          {/if}
+          <span class="seg" role="tablist" aria-label="Show">
+            <button type="button" role="tab" aria-selected={!showAll} class:on={!showAll} aria-label="Recent" data-tip="Recent" onclick={() => { recentOnly = true; picks = []; }}><Icon name="history" size={14} /></button>
+            <button type="button" role="tab" aria-selected={showAll} class:on={showAll} aria-label="All connections" data-tip="All ({conns.length})" onclick={() => { recentOnly = false; picks = []; }}><Icon name="grid" size={14} /></button>
+          </span>
+          </label>
+        </div>
+      {/if}
+
+      <div class="body list" class:tree={grouped} id="start-list" bind:this={listEl} role="listbox" aria-label="Connections" aria-live="polite">
+        {#each groups as g (g.key)}
+        <section class="group" class:card={grouped}>
+        {#each g.items as { c, i } (c.id)}
+          {@const live = openIds.includes(c.id)}
+          {#each heads(i) as h (h.p)}
+            <button type="button" class="folder" style:--d={h.d} aria-expanded={opened.includes(h.p)} onclick={() => fold(h.p)}>
+              <span class="tw"><Icon name="chevron" size={14} class={opened.includes(h.p) ? '' : 'shut'} /></span><span class="ftile"><Icon name="folder" size={16} stroke={1.8} /></span><b>{h.name}</b><span class="meta">{#if subs(h.p)}<span>{subs(h.p)} {subs(h.p) === 1 ? 'folder' : 'folders'}</span>{/if}<span>{inside(h.p)} {inside(h.p) === 1 ? 'connection' : 'connections'}</span></span>
+            </button>
           {/each}
+          {#if list.includes(c)}
+            <div class="row" role="presentation" style:--d={grouped ? segs(c).length : 0} class:on={c.id === picked} style:--k={kindColor(kindOf(c.kind))} onmouseleave={() => (armed = null)}>
+              <button type="button" role="option" class="conn" aria-selected={c.id === picked}
+                disabled={!!connecting && connecting !== c.id} aria-busy={connecting === c.id}
+                onmousemove={() => (picked = c.id)} onclick={() => open(c.id)}>
+                <span class="id">{#if grouped}<span class="dbi" style:color={kindColor(kindOf(c.kind))}><Icon name="database" size={17} stroke={1.8} /></span>{:else}<span class="logo"><Badge kind={c.kind} /></span>{/if}
+                <span class="txt">
+                  <b class="ellipsis">{c.name}</b>
+                  <span class="where ellipsis" title={c.kind || c.driver}>{isFile(c.driver) ? c.database : `${hostOf(c)}${c.database ? ` / ${c.database}` : ''}`}</span>
+                </span></span>
+                <span class="foot">
+                  {#if connecting === c.id}
+                    <span class="status" role="status"><Icon name="loader" size={13} class="spin" />Connecting…</span>
+                  {:else}
+                    {#if live}<span class="pill"><i></i>Connected</span>{:else}<time>{c.last_used ? ago(c.last_used) : 'Never opened'}</time>{/if}
+                  {/if}
+                  <span class="tags">{#each c.tags as t (t)}<span class="tag" style:--t={tagColor(t)}>{t}</span>{/each}</span>
+                </span>
+              </button>
+              <span class="tools">
+                <button type="button" class="edit" aria-label="Edit {c.name}" data-tip="Edit" onclick={() => onedit(c)}><Icon name="edit" size={14} /></button>
+                <button type="button" class="del" class:armed={armed === c.id} aria-label="Delete {c.name}" data-tip={armed === c.id ? '' : 'Delete'} onclick={() => { if (armed === c.id) { armed = null; ondelete(c); } else armed = c.id; }}>{#if armed === c.id}Delete?{:else}<Icon name="trash" size={14} />{/if}</button>
+              </span>
+            </div>
+          {/if}
+        {/each}
+        </section>
+        {:else}
+          <div class="none">
+            {#if conns.length}
+              <p>No connection matches{q.trim() ? ` “${q.trim()}”` : ''}{picks.length ? ` in ${picks.join(', ')}` : ''}.</p>
+              <p class="sub"><button class="link" onclick={() => { q = ''; picks = []; }}>Clear filters</button> or <button class="link" onclick={onnew}>add a new connection</button></p>
+            {:else}
+              <span class="empty-icon"><Icon name="database" size={34} stroke={1.6} /><i><Icon name="plus" size={14} stroke={2.6} /></i></span>
+              <h2>No connections yet</h2>
+              <p class="sub">Create your first connection to get started.</p>
+              <div class="empty-actions">
+                <button class="primary" onclick={onnew}><Icon name="plus" size={15} stroke={2.4} />Create your first connection</button>
+                <button onclick={onopenfile}><Icon name="table" size={15} />Open data file…</button>
+                <button onclick={onopenfolder}><Icon name="folder" size={15} />Open data folder…</button>
+              </div>
+            {/if}
+          </div>
+        {/each}
       </div>
 
       {#if error}<p class="error sel-text" role="alert">{error}</p>{/if}
       {#if conns.length}
       <footer>
-        <button onclick={onnew}><Icon name="plus" size={14} stroke={2.2} />New connection<kbd>{keys('⌘N')}</kbd></button>
+        <button onclick={onnew}><Icon name="plus" size={14} stroke={2.4} />New connection<kbd>{keys('⌘N')}</kbd></button>
         <!-- The system picker takes files or folders, not both, so Open asks which. ⌘O goes straight to a file. -->
         <div class="menu-wrap" onfocusout={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) opening = false; }}
           onkeydown={(ev) => { if (ev.key === 'Escape') opening = false; }} role="presentation">
@@ -271,7 +304,7 @@
             </div>
           {/if}
         </div>
-        <span class="theme" data-tips-up><ThemeToggle compact /></span>
+        <span class="theme"><ThemeToggle compact /></span>
       </footer>
       {/if}
     </div>
@@ -308,89 +341,127 @@
   .status-line { margin: 10px 0 0; font-size: 12px; line-height: 18px; color: var(--h-faint); }
   .safe { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; font-size: 10.5px; color: var(--h-faint); }
   .corner { position: absolute; top: 14px; right: 16px; z-index: 1; display: flex; }
+
+  /* Right side: a tinted page with white cards on it. Content is capped so wide windows don't stretch the grid. */
+  .side { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sunken); border-left: 1px solid var(--border-soft); }
+  .launcher { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+
+  .top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 20px 0; }
+  .top .stats { display: flex; align-items: center; gap: 10px; margin: 0; }
+  .top p { margin: 4px 0 0; font-size: 13px; color: var(--text-3); }
+  .top h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.025em; }
+  footer { flex: none; display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 0 20px; border-top: 1px solid var(--hover); background: var(--hover); }
+  footer button { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border: 0; border-radius: 8px; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+  footer button:hover { background: var(--hover); color: var(--text); }
+  footer button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  footer :global(svg) { color: var(--text-3); }
   footer .theme { margin-left: auto; display: flex; }
+  /* .menu (app.css) drops downwards; the footer's has to open upwards. */
+  footer .menu { top: auto; right: auto; bottom: calc(100% + 6px); left: 0; min-width: 230px; }
+  .menu small { font-size: 11px; color: var(--text-3); }
 
-  .side { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-
-  /* The launcher fills the right side: field, results, actions. */
-  .launcher { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-
-
-  .body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 8px 12px; }
-  .head { flex: none; display: flex; flex-direction: column; }
-  .top { display: flex; align-items: center; gap: 8px; }
+  .filters { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px 6px; }
   .search {
-    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px 0 20px;
-    border-bottom: 1px solid var(--border-soft); background: var(--sunken); color: var(--text-3);
+    flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 5px 0 18px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface); color: var(--text-3);
   }
-  .search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; }
+  .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow); }
+  .search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 14.5px; }
   .search input::placeholder { color: var(--text-3); }
   .clear { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--text-3); color: var(--surface); cursor: pointer; }
   .clear:hover { background: var(--text-2); }
 
-  /* Recent | All: a macOS-style segmented control */
+  /* Recent | All | Folders */
   .seg { flex: none; display: flex; padding: 3px; border-radius: 999px; background: var(--hover); }
   .seg button {
-    display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 13px; border: 0; border-radius: 999px;
+    display: flex; align-items: center; gap: 6px; justify-content: center; width: 34px; height: 28px; padding: 0; border: 0; border-radius: 999px;
     background: none; color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
   }
   .seg button:hover { color: var(--text); }
   .seg button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06); }
   :global([data-theme='dark']) .seg button.on { background: color-mix(in srgb, var(--text) 16%, var(--surface)); box-shadow: none; }
-  .seg button:focus-visible { outline: 2px solid var(--accent); }
-  .search .seg { margin-left: 2px; }
-  .seg small { font-size: 11px; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .seg button:focus-visible, .chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .foot .tag { font-size: 9px; padding: 1px 6px; letter-spacing: 0.05em; }
+  .search .menu-wrap { margin-right: 6px; }
+  .tagbtn { display: flex; align-items: center; gap: 4px; height: 30px; }
+  .tagbtn .trig { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+  .tagbtn .trig:hover { background: var(--hover); color: var(--text); }
+  .tagbtn.on .trig { width: 26px; height: 26px; padding: 0; justify-content: center; color: var(--text-3); }
+  .tagbtn .trig:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .tag.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 3px 4px 3px 9px; }
+  .tag.chip .cx { display: grid; place-items: center; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; opacity: 0.6; cursor: pointer; }
+  .tag.chip .cx:hover { opacity: 1; background: color-mix(in srgb, var(--t) 22%, transparent); }
+  .search .menu .tag { font-size: 10px; }
 
-  .chips { display: flex; align-items: center; gap: 6px; padding: 10px 20px 2px; overflow-x: auto; scrollbar-width: none; }
-  /* Tag filters: the same small pills as on the rows, in each tag's own colour; the chosen one is outlined. */
-  .chips button { flex: none; border: 0; font-family: inherit; cursor: pointer; }
-  .chips button:hover { filter: brightness(0.96); }
-  :global([data-theme='dark']) .chips button:hover { filter: brightness(1.2); }
-  .chips button.on { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--t) 70%, transparent); }
 
-  /* Rows: logo (green dot when still connected), name + tags, type + where; time on the right,
-     swapped for an Open hint on the selected row. Selected takes the database's brand colour. */
-  .row { position: relative; }
-  .views button { padding: 0; width: 30px; justify-content: center; }
-  .search .views { margin-left: 0; }
-  .row { margin-left: calc(var(--d, 0) * 16px); }
+  .body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); grid-auto-rows: min-content; gap: 12px; align-content: start; padding: 10px 20px 20px; }
+
+  /* Recent: one connection per line */
+  .body.list { grid-template-columns: 1fr; gap: 8px; }
+  .list .conn { flex-direction: row; align-items: center; gap: 16px; min-height: 64px; padding: 10px 16px; }
+  .list .id { flex: 1; padding-right: 0; }
+  .list .foot { margin-top: 0; flex: none; gap: 16px; }
+  .list .tools { top: 50%; transform: translateY(-50%); }
+
+  /* Folder tree: each top-level folder is one soft card holding its connections (and sub-folders), so the groups read at a glance.
+     Folders get an orange tile, connections a tile in their database's colour; children step in by the chevron's width. */
+  .body.tree { gap: 0; }
+  .group:not(.card) { display: contents; }
+  /* The groups stack into one white panel, a hairline between them. */
+  .group.card { display: flex; flex-direction: column; gap: 4px; padding: 3px 6px; border: solid var(--border-soft); border-width: 0 1px; background: var(--surface); }
+  .group.card:first-child { padding-top: 6px; border-top-width: 1px; border-radius: 16px 16px 0 0; }
+  .group.card:last-child { padding-bottom: 6px; border-bottom-width: 1px; border-radius: 0 0 16px 16px; }
+  .group.card:only-child { border-radius: 16px; }
+  .group.card + .group.card::before { content: ''; height: 1px; margin: 0 6px 1px; background: var(--border-soft); }
+  .tree .row { margin-left: calc(var(--d, 0) * 26px); }
+  .tree .conn { min-height: 44px; padding: 3px 10px; gap: 12px; border-color: transparent; border-radius: 10px; background: none; }
+  .tree .txt { flex-direction: row; align-items: baseline; gap: 10px; }
+  .tree .txt b { font-size: 14.5px; font-weight: 500; }
+  .tree .where { font-size: 12px; }
+  .tree .row.on:hover .conn, .launcher.nav .tree .row.on .conn { border-color: transparent; background: var(--hover); box-shadow: none; }
+  .tree .tools { top: 50%; background: var(--hover); }
+  .dbi { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, currentColor 12%, transparent); }
+  .folder { display: flex; align-items: center; gap: 8px; width: 100%; height: 46px; padding: 0 12px 0 calc(6px + var(--d, 0) * 26px); border: 0; border-radius: 10px; background: none; font: inherit; color: var(--text); cursor: pointer; }
+  .folder:hover { background: var(--hover); }
+  .folder:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .folder .tw { flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--text-3); }
   .folder :global(.shut) { transform: rotate(-90deg); }
-  .folder { width: 100%; border: 0; background: none; font-family: inherit; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 12px 8px 4px calc(8px + var(--d, 0) * 16px); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
-  .conn {
-    position: relative; display: flex; align-items: center; gap: 13px; width: 100%; height: 58px; padding: 0 14px 0 8px;
-    border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: default;
-  }
-  .row.on .conn { background: var(--hover); }
-  .row.on .conn::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--k); }
-  .conn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  :global([data-theme='dark']) .row.on .conn::before { background: color-mix(in srgb, var(--k) 60%, white); } /* dark brand colours (SQLite) stay visible */
-  .conn:disabled { opacity: 0.45; }
-  .logo { position: relative; flex: none; display: flex; }
-  .logo :global(.badge) { width: 36px; height: 36px; border-radius: 10px; font-size: 11px; }
-  .live { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2.5px var(--surface); }
-  .row.on .live { box-shadow: 0 0 0 2.5px var(--hover); }
-  .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .line1 { display: flex; align-items: center; gap: 7px; min-width: 0; }
-  .line1 b { min-width: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
-  .line1 .tag { flex: none; }
-  .line1 .tag, .chips .tag { font-size: 9px; padding: 1px 6px; letter-spacing: 0.05em; } /* rows and filters: one small size */
-  .line2 { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; color: var(--text-3); }
-  .where { min-width: 0; }
-  .end { flex: none; display: flex; align-items: center; justify-content: flex-end; min-width: 84px; }
-  time { font-size: 12px; color: var(--text-3); }
-  time.connected { color: var(--ok); font-weight: 500; }
-  .status { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--k); }
-  .edit {
-    position: absolute; top: 15px; right: 10px; display: grid; place-items: center; width: 28px; height: 28px;
-    border: 0; border-radius: 8px; background: none; color: var(--text-3); cursor: pointer; opacity: 0;
-  }
-  .row:hover .edit, .edit:focus-visible { opacity: 1; }
-  .row:hover .end, .row:has(.edit:focus-visible) .end { visibility: hidden; } /* the pencil takes the time's place */
-  .edit:hover { background: var(--surface); color: var(--accent); }
-  .edit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ftile { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--bolt) 16%, transparent); color: color-mix(in srgb, var(--bolt) 85%, var(--text)); }
+  .folder b { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+  .folder .meta { margin-left: auto; display: flex; gap: 14px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
-  .none { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 0 32px; text-align: center; }
+  /* Card: logo (green dot when still connected), name and where, then last used and tags. Picked takes the database's brand colour. */
+  .row { position: relative; display: flex; }
+  .conn {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-height: 92px; padding: 12px 14px;
+    border: 1px solid var(--border-soft); border-radius: 14px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+  .row.on:hover .conn, .launcher.nav .row.on .conn { border-color: color-mix(in srgb, var(--k) 55%, var(--border)); box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--k) 45%, transparent); }
+  .conn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .conn:disabled { opacity: 0.45; }
+  .logo { position: relative; flex: none; display: flex; width: max-content; }
+  .logo :global(.badge) { width: 30px; height: 30px; border-radius: 9px; font-size: 11px; }
+  .id { display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 22px; } /* room for the edit pencil */
+  .txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .txt b { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+  .where { font-size: 11.5px; color: var(--text-3); }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; min-width: 0; }
+  .tags { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+  time { flex: none; font-size: 12px; color: var(--text-3); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); font-size: 11.5px; font-weight: 600; }
+  .pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .status { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--k); }
+  /* Edit and delete appear over the card on hover; delete needs a second click. */
+  .tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--surface); opacity: 0; }
+  .row:hover .tools, .tools:focus-within, .tools:has(.armed) { opacity: 1; }
+  .tools button { display: grid; place-items: center; min-width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--text-3); font: inherit; cursor: pointer; }
+  .edit:hover { background: var(--hover); color: var(--accent); }
+  .del:hover { background: var(--hover); color: var(--danger); }
+  .del.armed { padding: 0 9px; background: var(--danger); color: #fff; font-size: 12px; font-weight: 600; }
+  .tools button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  .none { grid-column: 1 / -1; min-height: 340px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 32px; text-align: center; }
   .none p { margin: 0; font-size: 14px; color: var(--text-2); }
   .none .sub { margin-top: 8px; font-size: 13px; }
   .empty-icon { position: relative; display: grid; place-items: center; width: 70px; height: 70px; margin-bottom: 22px; border: 1px solid var(--border); border-radius: 20px; background: var(--sunken, var(--surface)); color: var(--text-2); }
@@ -405,18 +476,8 @@
   .link { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
   .link:hover { text-decoration: underline; }
 
-  footer { flex: none; display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 0 14px; border-top: 1px solid var(--border-soft); background: var(--sunken); }
-  footer button { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border: 0; border-radius: 8px; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
-  footer button:hover { background: var(--hover); color: var(--text); }
-  footer button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  footer :global(svg) { color: var(--text-3); }
-
-  /* .menu (app.css) drops downwards; the footer's has to open upwards. */
-  footer .menu { top: auto; right: auto; bottom: calc(100% + 6px); left: 0; min-width: 230px; }
-  .menu small { font-size: 11px; color: var(--text-3); }
-
   kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: var(--hover); color: var(--text-3); font: 500 11px -apple-system, system-ui, sans-serif; }
 
-  .error { flex: none; margin: 0; padding: 10px 22px; font-size: 12.5px; color: var(--danger); border-top: 1px solid var(--border-soft); }
+  .error { flex: none; margin: 0; padding: 10px 20px; font-size: 12.5px; color: var(--danger); border-top: 1px solid var(--border-soft); background: var(--surface); }
 
 </style>
