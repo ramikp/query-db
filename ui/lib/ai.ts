@@ -66,9 +66,16 @@ export const TOOLS = [
   fn('export_csv', 'Make a CSV file of every row a read-only query returns. The app shows the user a Download button; you get back only the row count. Use it when the user wants an export or download.'),
 ];
 
+export const language = (driver: Driver) => LANGUAGE[driver];
+
+/** The table list and columns, as the prompts show them. */
+export function schemaText(all: string[], tables: Table[]): string {
+  const detail = tables.map((t) => `${t.name}(${t.columns.join(', ')})${t.indexes?.length ? `\n  indexes: ${t.indexes.join('; ')}` : ''}`);
+  return [`Tables: ${all.join(', ') || '(none)'}`, ...detail].join('\n');
+}
+
 /** `all`: every table name; `tables`: the ones whose columns we send. `tools`: the assistant can run queries itself; `rows`: it sees result rows. */
 export function systemPrompt(driver: Driver, all: string[], tables: Table[], tools = false, rows = true): string {
-  const detail = tables.map((t) => `${t.name}(${t.columns.join(', ')})${t.indexes?.length ? `\n  indexes: ${t.indexes.join('; ')}` : ''}`);
   const how = tools
     ? [
         'Be brief. Use only tables and columns listed below; if one you need is missing, say so.',
@@ -85,8 +92,7 @@ export function systemPrompt(driver: Driver, all: string[], tables: Table[], too
   return [
     `You help with a ${driver} database inside a database client. Write queries as ${LANGUAGE[driver]}.`,
     ...how,
-    `Tables: ${all.join(', ') || '(none)'}`,
-    ...detail,
+    schemaText(all, tables),
   ].join('\n');
 }
 

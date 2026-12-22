@@ -1,9 +1,10 @@
 <script lang="ts">
   // The AI panel, docked like History: saved conversations, asking in plain words, and explain / optimize / fix
   // for the current query. Queries in replies go to the editor, or run here when you press Run.
-  import { ai, chats, deleteChat, files, openChat, prepare, resetAll, saveSettings, selectChat, send, target, togglePin, type Action } from '../../lib/ai.svelte';
+  import { ai, chats, deleteChat, files, openChat, prepare, resetAll, saveSettings, selectChat, send, stopRun, target, togglePin, type Action } from '../../lib/ai.svelte';
   import { untrack } from 'svelte';
   import { newest, type Chat, type Step } from '../../lib/ai-chats';
+  import { AGENTS, type AgentId } from '../../lib/agents';
   import { format, parts } from '../../lib/ai';
   import { save as saveDialog } from '@tauri-apps/plugin-dialog';
   import { api, errMsg, toCsv, type Page } from '../../lib/api';
@@ -55,6 +56,7 @@
   let model = $state(ai.model);
   let key = $state('');
   let rows = $state(ai.rows);
+  let agentModel = $state(ai.agentModel);
   let note = $state('');
   const provider = $derived(SERVERS.find((v) => v.url === url.trim())); // of the form being filled
   let copied = $state('');
@@ -181,6 +183,7 @@
     url = ai.url;
     model = key = note = draft = '';
     rows = true;
+    agentModel = '';
     setup = listing = ai.full = false;
   }
 
@@ -193,7 +196,7 @@
   async function save(ev: SubmitEvent) {
     ev.preventDefault();
     try {
-      await saveSettings(url.trim(), model.trim(), key.trim(), rows);
+      await saveSettings(url.trim(), model.trim(), key.trim(), rows, agentModel.trim());
       key = note = '';
       setup = false;
     } catch (e) {
@@ -215,6 +218,15 @@
     listing = false;
     draft = '';
     if (!(await send(text))) draft = text;
+  }
+
+  // An agent works on what's typed in the box as its goal, or on its own default goal if the box is empty.
+  async function runAgent(id: AgentId) {
+    if (ai.busy) return;
+    const goal = draft;
+    listing = false;
+    draft = '';
+    if (!(await send(goal, undefined, id))) draft = goal;
   }
 
   function onkey(ev: KeyboardEvent) {
@@ -286,7 +298,7 @@
   <div class="head">
     {#if setup}
       <!-- back to where you came from: the connect screen, the list or the chat -->
-      <button class="icon" onclick={() => { setup = false; url = ai.url; model = ai.model; rows = ai.rows; key = note = ''; }} aria-label="Back" data-tip="Back" data-tip-pos="start"><Icon name="back" /></button>
+      <button class="icon" onclick={() => { setup = false; url = ai.url; model = ai.model; rows = ai.rows; agentModel = ai.agentModel; key = note = ''; }} aria-label="Back" data-tip="Back" data-tip-pos="start"><Icon name="back" /></button>
     {:else if !ai.full && ai.model}<button class="icon" class:on={listing && !setup} aria-pressed={listing && !setup} onclick={() => { listing = setup || !listing; setup = false; }} aria-label="Conversations" data-tip="Conversations" data-tip-pos="start"><Icon name="history" /></button>{/if}
     <b class="ellipsis">{setup ? 'AI settings' : !ai.model ? 'AI assistant' : listing && !ai.full ? 'Conversations' : (chat?.title ?? 'New conversation')}</b>
     {#if !ai.full && ai.model}<button class="icon" disabled={ai.busy} onclick={() => open('')} aria-label="New conversation" data-tip="New conversation" data-tip-pos="end"><Icon name="plus" /></button>{/if}
@@ -304,7 +316,7 @@
       {#if ai.model}
         <!-- the first time, the connect screen is where you pick; after that, here -->
         <label>Provider
-          <select value={provider?.url ?? ''} onchange={(ev) => { url = ev.currentTarget.value; model = url === ai.url ? ai.model : ''; key = note = ''; }}>
+          <select value={provider?.url ?? ''} onchange={(ev) => { url = ev.currentTarget.value; model = url === ai.url ? ai.model : ''; agentModel = url === ai.url ? ai.agentModel : ''; key = note = ''; }}>
             {#each SERVERS as v (v.url)}<option value={v.url}>{v.name}</option>{/each}
             <option value="">Custom server</option>
           </select>
@@ -329,6 +341,18 @@
           <small>{checking ? 'Asking the server for its models…' : isLocal(url) ? 'Start the server to choose from a list' : 'Add your key to choose from a list'}</small>
         {/if}
       </label>
+      <label>Agent model
+        {#if models.length}
+          <select bind:value={agentModel}>
+            <option value="">Same as the model above</option>
+            {#if agentModel && !models.includes(agentModel)}<option value={agentModel}>{agentModel}</option>{/if}
+            {#each models as m (m)}<option value={m}>{m}</option>{/each}
+          </select>
+        {:else}
+          <input bind:value={agentModel} spellcheck="false" placeholder="Same as the model above" />
+        {/if}
+        <small>Used by agents such as the Data analyst, on the same server. A stronger model helps there.</small>
+      </label>
       <label class="check"><input type="checkbox" bind:checked={rows} /><span>Share result rows with the assistant<small>It runs read queries itself and reads the first 30 rows to answer. Off: it only learns column names and row counts.</small></span></label>
       {#if note}<p class="bad" role="alert">{note}</p>{/if}
       <button type="submit" class="save">{ai.model ? 'Save' : 'Connect'}</button>
@@ -352,11 +376,11 @@
         <section>
           <h4>{g.title}<span>{g.note}</span></h4>
           <div class="tiles">
-            {#each g.servers as v (v.url)}<button onclick={() => { url = v.url; model = key = note = ''; setup = true; }}><span class="logo" aria-hidden="true">{v.name[0]}</span>{v.name}</button>{/each}
+            {#each g.servers as v (v.url)}<button onclick={() => { url = v.url; model = agentModel = key = note = ''; setup = true; }}><span class="logo" aria-hidden="true">{v.name[0]}</span>{v.name}</button>{/each}
           </div>
         </section>
       {/each}
-      <button class="custom" onclick={() => { url = model = key = note = ''; setup = true; }}><Icon name="plus" />Custom server</button>
+      <button class="custom" onclick={() => { url = model = agentModel = key = note = ''; setup = true; }}><Icon name="plus" />Custom server</button>
     </div>
   {:else if listing && !ai.full}
     <div class="list">{@render conversations()}</div>
@@ -416,6 +440,11 @@
           <div class="ideas">
             {#each SUGGESTIONS as s (s)}<button disabled={ai.busy} onclick={() => submit(s)}>{s}<Icon name="send" size={13} /></button>{/each}
           </div>
+          <div class="ideas agents">
+            {#each AGENTS as a (a.id)}
+              <button disabled={ai.busy} onclick={() => runAgent(a.id)}><Icon name="wand" size={15} /><span><b>{a.name}</b><small>{a.blurb}</small></span></button>
+            {/each}
+          </div>
           <p class="note">{ai.rows ? 'It sees names and column types, and the first rows of the read queries it runs.' : 'It sees names and column types, never your rows.'} It never changes data: statements that write are left for you to run.</p>
         </div>
       {/each}
@@ -429,13 +458,17 @@
 
   {#if ai.model && !setup && (ai.full || !listing)}
   <div class="foot">
-    {#if sql}
-      <div class="quick">
+    <div class="quick">
+      {#if ai.busy}<button class="pill agent" disabled={ai.stopping} onclick={stopRun}><Icon name="close" size={11} stroke={2.4} />{ai.stopping ? 'Stopping…' : 'Stop'}</button>{/if}
+      {#if sql}
         {#each [['explain', 'Explain query'], ['optimize', 'Optimize'], ['fix', 'Fix error']] as [a, label] (a)}
           {#if a !== 'fix' || ws.cur?.err}<button class="pill" disabled={ai.busy} onclick={() => { listing = false; send('', a as Action); }}>{label}</button>{/if}
         {/each}
-      </div>
-    {/if}
+      {/if}
+      {#each AGENTS as a (a.id)}
+        <button class="pill agent" disabled={ai.busy} title="{a.blurb}. Type a goal first, or run it as is." onclick={() => runAgent(a.id)}><Icon name="wand" size={12} />{a.name}</button>
+      {/each}
+    </div>
     <div class="ask">
       <textarea bind:this={box} bind:value={draft} onkeydown={onkey} rows="1" aria-label="Question" placeholder="Ask about this database…"></textarea>
       <button class="go" disabled={ai.busy || !draft.trim()} onclick={() => submit()} aria-label="Send"><Icon name="send" stroke={2.4} /></button>
@@ -570,6 +603,13 @@
   .ideas button + button { border-top: 1px solid var(--border-soft); }
   .ideas button:hover:not(:disabled) { background: var(--row-hover); color: var(--text); }
   .ideas :global(svg) { flex: none; color: var(--text-3); transform: rotate(45deg); }
+  .agents { margin-top: 10px; }
+  .agents button { justify-content: flex-start; align-items: flex-start; }
+  .agents button :global(svg) { margin-top: 2px; transform: none; color: var(--accent); }
+  .agents span { display: flex; flex-direction: column; gap: 2px; }
+  .agents b { color: var(--text); font-weight: 600; }
+  .agents small { color: var(--text-3); font-size: 11.5px; line-height: 1.4; }
+  .pill.agent { display: inline-flex; align-items: center; gap: 5px; }
 
   .code { margin: 12px 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
   .code pre { margin: 0; padding: 11px 12px; overflow-x: auto; font-size: 12px; line-height: 1.7; }

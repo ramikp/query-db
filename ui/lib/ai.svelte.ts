@@ -1,7 +1,8 @@
 // The AI panel's state: server settings (localStorage; the key is in the OS password store) and the saved
 // conversations of each connection (ai-chats.ts). Names, types, indexes, your question, the current query and
 // (for Fix) its error are sent. So are the first rows of what the assistant's own read queries return, unless "Share rows" is off.
-import { canUseTools, isRead, mentionedFirst, parts, systemPrompt, TOOLS, type Table } from './ai';
+import { canUseTools, isRead, language, mentionedFirst, parts, schemaText, systemPrompt, TOOLS, type Table } from './ai';
+import { AGENTS, graphs, type AgentId, type AgentResult, type Ctx } from './agents';
 import { clearChats, loadChats, newest, storeChats, title, type Chat, type Step } from './ai-chats';
 import { api, errMsg, toCsv, type AiMessage } from './api';
 import { ws } from './workspace.svelte';
@@ -23,10 +24,12 @@ export const ai = $state({
   full: false, // the panel covers the sidebar and tabs
   url: localStorage.getItem('querydb.ai.url') ?? DEFAULT_URL,
   model: localStorage.getItem('querydb.ai.model') ?? '',
+  agentModel: localStorage.getItem('querydb.ai.agentModel') ?? '', // what agents use; empty: the chat model
   rows: localStorage.getItem('querydb.ai.rows') !== '0', // result rows may go to the model
   lists: {} as Record<string, Chat[]>, // per connection, filled on first change
   current: {} as Record<string, string>, // the open conversation per connection; '' = a new one, unset = the latest
   busy: false,
+  stopping: false, // Stop was pressed; the call in flight finishes, then the run ends
   steps: [] as Step[], // what the current question is going through; the last one is running
   err: '',
 });
@@ -69,7 +72,7 @@ export function deleteChat(id: string) {
   persist(conn);
 }
 
-export async function saveSettings(url: string, model: string, key: string, rows: boolean) {
+export async function saveSettings(url: string, model: string, key: string, rows: boolean, agentModel: string) {
   if (key) {
     await api.aiSetKey(url, key);
     localStorage.setItem('querydb.ai.keys', JSON.stringify([...new Set([...keyUrls(), url])]));
@@ -77,18 +80,20 @@ export async function saveSettings(url: string, model: string, key: string, rows
   ai.url = url;
   ai.model = model;
   ai.rows = rows;
+  ai.agentModel = agentModel;
   ai.err = '';
   localStorage.setItem('querydb.ai.url', url);
   localStorage.setItem('querydb.ai.model', model);
   localStorage.setItem('querydb.ai.rows', rows ? '1' : '0');
+  localStorage.setItem('querydb.ai.agentModel', agentModel);
 }
 
 /** Forgets the server, model, saved keys and every connection's conversations. `urls`: more addresses that may hold a key. */
 export async function resetAll(urls: string[]) {
   for (const url of new Set([...keyUrls(), ...urls, ai.url])) await api.aiSetKey(url, ''); // first: if it fails, nothing else is lost
   clearChats();
-  for (const k of ['url', 'model', 'keys', 'rows']) localStorage.removeItem(`querydb.ai.${k}`);
-  Object.assign(ai, { url: DEFAULT_URL, model: '', rows: true, lists: {}, current: {}, steps: [], err: '' });
+  for (const k of ['url', 'model', 'keys', 'rows', 'agentModel']) localStorage.removeItem(`querydb.ai.${k}`);
+  Object.assign(ai, { url: DEFAULT_URL, model: '', agentModel: '', rows: true, lists: {}, current: {}, steps: [], err: '' });
 }
 
 // Columns already read, forgotten when the sidebar list is reloaded (refresh, other database or schema).
@@ -186,6 +191,7 @@ async function withTools(system: string, history: { role: string; content: strin
   const exports: string[] = [];
   const hist = ws.hist; // the connection the queries run on
   for (let round = 0; round < MAX_ROUNDS; round++) {
+    if (ai.stopping) return { text: 'Stopped.', exports };
     ai.steps.push({ label: 'Thinking' });
     let m: AiMessage;
     try {
@@ -213,14 +219,54 @@ async function withTools(system: string, history: { role: string; content: strin
   return { text: '', exports }; // not reached: the last round has no tools
 }
 
-/** Sends a typed question, or one of the actions on the current query. Returns false if nothing was added to the chat. */
-export async function send(question: string, action?: Action): Promise<boolean> {
+export function stopRun() {
+  if (ai.busy) ai.stopping = true;
+}
+
+/** Runs an agent's graph with the app's model, read-only query runner and step list. */
+function runAgent(id: AgentId, goal: string, all: string[], tables: Table[], asked: string): Promise<AgentResult> {
+  const driver = ws.conn.driver, hist = ws.hist; // the connection it runs on
+  const ctx: Ctx = {
+    lang: language(driver),
+    schema: schemaText(all, tables),
+    chat: async (system, user) => {
+      const m = await api.aiChat(ai.url, ai.agentModel || ai.model, [{ role: 'system', content: system }, { role: 'user', content: user }], undefined, id);
+      return m.content ?? '';
+    },
+    run: async (sql) => {
+      if (at() !== asked) throw new Error('The connection changed. Ask again.');
+      if (!isRead(sql)) throw new Error(REFUSED);
+      try {
+        const p = await api.runQuery(sql, MAX_ROWS);
+        hist.remember(sql, true, `${p.total ?? p.grid.rows.length} rows`, p.ms, 'Assistant');
+        const cut = (v: string | null) => (v && v.length > MAX_CELL ? `${v.slice(0, MAX_CELL)}…` : v);
+        return { columns: p.grid.columns, rows: ai.rows ? p.grid.rows.map((r) => r.map(cut)) : [], count: p.total ?? String(p.grid.rows.length) };
+      } catch (e) {
+        hist.remember(sql, false, errMsg(e).split('\n')[0], undefined, 'Assistant');
+        throw new Error(errMsg(e));
+      }
+    },
+    begin: (label) => void ai.steps.push({ label }),
+    finish: (label, detail) => void (ai.steps[ai.steps.length - 1] = { label, detail }),
+    stopped: () => ai.stopping,
+  };
+  return graphs[id](ctx, goal);
+}
+
+/**
+ * Sends a typed question, or one of the actions on the current query, or runs an agent (`question` is its goal; empty uses
+ * the agent's own). Returns false if nothing was added to the chat.
+ */
+export async function send(question: string, action?: Action, agentId?: AgentId): Promise<boolean> {
   const q = ws.cur;
-  const ask = action ? ASK[action] : question.trim();
+  const agent = AGENTS.find((a) => a.id === agentId);
+  const ask = action ? ASK[action] : question.trim() || agent?.goal || '';
   if (ai.busy || !ask) return false;
   ai.open = true;
   if (!ai.model) return void (ai.err = 'Choose a server and model first.'), false;
-  const sql = action === 'explain' || action === 'optimize' ? target() : q?.sql.trim(); // before the chat changes
+  if (agent && !canUseTools(ws.conn.driver)) return void (ai.err = `${agent.name} works on SQL connections.`), false;
+  const show = agent ? `${agent.name}: ${ask}` : ask;
+  const sql = agent ? undefined : action === 'explain' || action === 'optimize' ? target() : q?.sql.trim(); // before the chat changes
   const error = action === 'fix' ? q?.err : '';
   const content = [ask, sql && `Current query:\n\`\`\`\n${sql}\n\`\`\``, error && `Error:\n${error}`].filter(Boolean).join('\n\n');
   const conn = ws.conn.id, asked = at();
@@ -229,14 +275,15 @@ export async function send(question: string, action?: Action): Promise<boolean> 
   let id = openChat()?.id;
   if (!id) {
     id = crypto.randomUUID();
-    list.push({ id, title: title(ask), at: 0, db: ws.dbName ?? '', msgs: [] });
+    list.push({ id, title: title(show), at: 0, db: ws.dbName ?? '', msgs: [] });
   }
   ai.current[conn] = id;
   const chat = list.find((c) => c.id === id)!; // the stored (reactive) copy
-  chat.msgs.push({ role: 'user', content, show: ask });
+  chat.msgs.push({ role: 'user', content, show });
   chat.at = Math.floor(Date.now() / 1000);
   const started = performance.now();
   ai.busy = true;
+  ai.stopping = false;
   ai.steps = [];
   ai.err = '';
   try {
@@ -244,7 +291,9 @@ export async function send(question: string, action?: Action): Promise<boolean> 
     const history = chat.msgs.slice(-9).map(({ role, content }) => ({ role, content }));
     const driver = ws.conn.driver;
     let answer: { text: string; exports?: string[] } | null = null;
-    if (canUseTools(driver) && !noTools.has(ai.url + ai.model)) {
+    if (agent) {
+      answer = { ...(await ws.track(runAgent(agent.id, ask, all, tables, asked))), exports: [] };
+    } else if (canUseTools(driver) && !noTools.has(ai.url + ai.model)) {
       answer = await ws.track(withTools(systemPrompt(driver, all, tables, true, ai.rows), history, asked));
     }
     if (!answer) {
@@ -270,5 +319,6 @@ export async function send(question: string, action?: Action): Promise<boolean> 
     return false;
   } finally {
     ai.busy = false;
+    ai.stopping = false;
   }
 }

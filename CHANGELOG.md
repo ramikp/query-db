@@ -10,6 +10,8 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ### Added
 
+- Data quality checker, a second agent: it plans an audit (empty values, duplicate ids, rows pointing at nothing, impossible or inconsistent values), runs one count query per check with the same retry and Stop behaviour, and reports the problems rated High, Medium or Low.
+- Data analyst, a sample agent in the AI panel: pick it on the start screen or from the pills above the question box. It runs as a graph: plan the checks, write and run one read query per check (a failed query is fixed and retried up to 3 times), review the findings, then write a report. Each stage shows as a step. Type a goal first, or run it as is. It works with any model, tool calling or not, on SQL connections. A new Stop button ends a run after the call in progress. Every model call an agent makes carries an `x-agent-id` header (such as `data-analyst`). Settings has an optional Agent model (same server) for agents, such as a stronger model than the chat uses.
 - Truncate: right-click a table or collection in the sidebar, or use the button on its Structure tab, to delete every row and keep the table. You type its name to confirm, and the SQL is shown first. SQLite, DuckDB and Firebird use `DELETE FROM`; MongoDB uses a `delete` command.
 - Firebird: browse and edit like any SQL database (Firebird 3 or newer), over the pure-Rust rsfbclient driver (no fbclient library needed). The Database field is the path or alias on the server. Read-only connections use a read-only transaction.
 - SAP HANA: browse and edit like any SQL database, over the pure-Rust hdbconnect driver (nothing to install). Tick TLS for HANA Cloud (port 443). Read-only connections refuse writes and roll back.
