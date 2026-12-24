@@ -148,6 +148,9 @@ class Workspace {
   // The core keeps the connections themselves open; App.svelte closes them (and calls forget()).
   #kept = new Map<string, ReturnType<Workspace['snapshot']>>();
 
+  // The shown connection was disconnected: `conn` still points at it, but its state must not be kept again.
+  #dropped = false;
+
   snapshot() {
     const { hist, objs, objErr, filter, tabs, tab, dbs, schemas, info, readOnly } = this;
     return { hist, objs, objErr, filter, tabs, tab, dbs, schemas, info, readOnly, queryNo: this.#queryNo };
@@ -155,6 +158,7 @@ class Workspace {
 
   forget = (id: string) => {
     this.#kept.delete(id);
+    if (this.conn?.id === id) this.#dropped = true;
     for (const k of this.#diagrams.keys()) if (k.startsWith(`[${JSON.stringify(id)},`)) this.#diagrams.delete(k);
   };
 
@@ -168,7 +172,8 @@ class Workspace {
   staleDiagrams = () => this.#diagrams.clear();
 
   open(conn: Conn) {
-    if (this.conn) this.#kept.set(this.conn.id, this.snapshot());
+    if (this.conn && !this.#dropped) this.#kept.set(this.conn.id, this.snapshot());
+    this.#dropped = false;
     this.#gen++;
     const panels = { status: '', showInfo: false, pickingDb: false, dropping: null, truncating: null, findTick: 0, locking: false };
     const kept = this.#kept.get(conn.id);

@@ -4,6 +4,11 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- Reconnecting after a disconnect no longer shows the database, schema list and objects from the earlier session.
+- Changing an open connection's host, port, user, password, database or TLS settings now disconnects it, so the next open uses the new settings.
+
 ### Changed
 
 - The AI assistant now uses tool calling: it runs read queries itself, reads the first 30 rows of each result, fixes a query that fails, and makes CSV files for export questions (a Download button appears under its reply). Only a single plain read query is run; anything that writes is shown for you to run. Settings has a "Share result rows with the assistant" switch: off, it only sees column names and row counts. Servers or models without tool support, and MongoDB, Neo4j, Redis and OpenSearch connections, keep the previous write-it-and-you-run-it flow.
