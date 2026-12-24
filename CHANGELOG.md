@@ -4,6 +4,8 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-24
+
 ### Fixed
 
 - Reconnecting after a disconnect no longer shows the database, schema list and objects from the earlier session.
