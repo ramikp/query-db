@@ -33,8 +33,8 @@ export function mentionedFirst(names: string[], text: string): string[] {
   return [...names.filter(hit), ...names.filter((n) => !hit(n))];
 }
 
-/** Drivers whose queries `isRead` can judge, so the assistant may run them itself. The rest (JSON commands, Cypher, Redis) keep the paste-and-run flow. */
-export const canUseTools = (driver: Driver) => !['mongodb', 'neo4j', 'redis', 'opensearch'].includes(driver);
+/** Drivers whose queries `isRead` can judge, so the assistant may run them itself. The rest (JSON commands, Cypher, Redis) get answers in text only: you run the query. */
+export const canRun = (driver: Driver) => !['mongodb', 'neo4j', 'redis', 'opensearch'].includes(driver);
 
 /**
  * True for one plain read query. The assistant runs what passes without asking, so this errs on the side of refusing:
@@ -52,48 +52,12 @@ export function isRead(sql: string): boolean {
     && !/\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|merge|call|exec|execute|into|attach|detach|vacuum|copy|set|lock)\b/i.test(s);
 }
 
-const fn = (name: string, description: string) => ({
-  type: 'function',
-  function: {
-    name,
-    description,
-    parameters: { type: 'object', properties: { sql: { type: 'string', description: 'One query, no trailing semicolon.' } }, required: ['sql'] },
-  },
-});
-
-export const TOOLS = [
-  fn('run_query', 'Run one read-only query on the connected database. Returns the columns, the first rows and the total row count, or the error. Use it to look at data and to check that a query works. Anything that is not a plain read is refused.'),
-  fn('export_csv', 'Make a CSV file of every row a read-only query returns. The app shows the user a Download button; you get back only the row count. Use it when the user wants an export or download.'),
-];
-
 export const language = (driver: Driver) => LANGUAGE[driver];
 
 /** The table list and columns, as the prompts show them. */
 export function schemaText(all: string[], tables: Table[]): string {
   const detail = tables.map((t) => `${t.name}(${t.columns.join(', ')})${t.indexes?.length ? `\n  indexes: ${t.indexes.join('; ')}` : ''}`);
   return [`Tables: ${all.join(', ') || '(none)'}`, ...detail].join('\n');
-}
-
-/** `all`: every table name; `tables`: the ones whose columns we send. `tools`: the assistant can run queries itself; `rows`: it sees result rows. */
-export function systemPrompt(driver: Driver, all: string[], tables: Table[], tools = false, rows = true): string {
-  const how = tools
-    ? [
-        'Be brief. Use only tables and columns listed below; if one you need is missing, say so.',
-        `Use run_query to look at the data and to check a query before you give it. If it fails, fix the query and try again. ${rows ? 'Answer from the rows you get back.' : 'You only get column names and row counts back, never rows, so say what you ran and how many rows it returned.'}`,
-        'Only plain read queries can be run. For a statement that changes or deletes data, give it in a fenced code block and say what it changes; the user runs it themselves.',
-        'Put a query you want to show the user in its own fenced code block.',
-        'For an export or download question call export_csv with the plain SELECT (no LIMIT unless asked), then reply with one short sentence saying what the file holds (like "All orders with their customer names."). The app shows the Download button. Never tell the user to run a query or suggest other tools, psql or COPY.',
-      ]
-    : [
-        'Put each query in its own fenced code block. Be brief. Use only tables and columns listed below; if one you need is missing, say so.',
-        'The user reviews and runs queries themselves. Point out any statement that changes or deletes data.',
-        "For an export or download question the app builds the CSV itself and shows a Download button under your reply. Reply with one short sentence saying what the file holds (like \"All orders with their customer names.\"), then the plain SELECT (no LIMIT unless asked). Do not tell the user to run the query or press anything, and never suggest other tools, psql or COPY.",
-      ];
-  return [
-    `You help with a ${driver} database inside a database client. Write queries as ${LANGUAGE[driver]}.`,
-    ...how,
-    schemaText(all, tables),
-  ].join('\n');
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

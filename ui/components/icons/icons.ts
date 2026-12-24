@@ -12,6 +12,7 @@ export const ICONS = {
   back: '<path d="m15 18-6-6 6-6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
   /** Table Structure view: its columns. */
