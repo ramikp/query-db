@@ -36,6 +36,11 @@ export interface Grid {
   affected: number;
 }
 
+export interface AiMessage {
+  content: string | null;
+  tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+}
+
 export interface Page {
   grid: Grid;
   total: string | null;
@@ -76,7 +81,8 @@ export const api = {
   aiSetKey: (url: string, key: string) => invoke<void>('ai_set_key', { url, key }),
   /** The server's model names; an empty key uses the saved one. */
   aiModels: (url: string, key: string) => invoke<string[]>('ai_models', { url, key }),
-  aiChat: (url: string, model: string, messages: { role: string; content: string }[]) => invoke<string>('ai_chat', { url, model, messages }),
+  /** The model's next message: text, or tool calls to run (`tools`: OpenAI-style definitions). `agent`: sent as the x-agent-id header. */
+  aiChat: (url: string, model: string, messages: object[], tools?: object[], agent?: string) => invoke<AiMessage>('ai_chat', { url, model, messages, tools, agent }),
   /** Saved history and chats, encrypted on disk (see store.ts). */
   storeAll: () => invoke<Record<string, string>>('store_all'),
   storeSet: (key: string, value: string) => invoke<void>('store_set', { key, value }),

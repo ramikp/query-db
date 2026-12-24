@@ -33,17 +33,31 @@ export function mentionedFirst(names: string[], text: string): string[] {
   return [...names.filter(hit), ...names.filter((n) => !hit(n))];
 }
 
-/** `all`: every table name; `tables`: the ones whose columns we send. */
-export function systemPrompt(driver: Driver, all: string[], tables: Table[]): string {
+/** Drivers whose queries `isRead` can judge, so the assistant may run them itself. The rest (JSON commands, Cypher, Redis) get answers in text only: you run the query. */
+export const canRun = (driver: Driver) => !['mongodb', 'neo4j', 'redis', 'opensearch'].includes(driver);
+
+/**
+ * True for one plain read query. The assistant runs what passes without asking, so this errs on the side of refusing:
+ * a second statement, a backslash (escapes differ by database) or any write keyword anywhere (even inside a WITH) fails.
+ */
+export function isRead(sql: string): boolean {
+  if (sql.includes('\\')) return false;
+  const s = sql
+    .replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/'(?:[^']|'')*'/g, "''")
+    .replace(/"(?:[^"]|"")*"/g, '""')
+    .trim()
+    .replace(/;\s*$/, '');
+  return /^(select|with|show|explain|describe|desc|values)\b/i.test(s) && !s.includes(';')
+    && !/\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|merge|call|exec|execute|into|attach|detach|vacuum|copy|set|lock)\b/i.test(s);
+}
+
+export const language = (driver: Driver) => LANGUAGE[driver];
+
+/** The table list and columns, as the prompts show them. */
+export function schemaText(all: string[], tables: Table[]): string {
   const detail = tables.map((t) => `${t.name}(${t.columns.join(', ')})${t.indexes?.length ? `\n  indexes: ${t.indexes.join('; ')}` : ''}`);
-  return [
-    `You help with a ${driver} database inside a database client. Write queries as ${LANGUAGE[driver]}.`,
-    'Put each query in its own fenced code block. Be brief. Use only tables and columns listed below; if one you need is missing, say so.',
-    'The user reviews and runs queries themselves. Point out any statement that changes or deletes data.',
-    "For an export or download question the app builds the CSV itself and shows a Download button under your reply. Reply with one short sentence saying what the file holds (like \"All orders with their customer names.\"), then the plain SELECT (no LIMIT unless asked). Do not tell the user to run the query or press anything, and never suggest other tools, psql or COPY.",
-    `Tables: ${all.join(', ') || '(none)'}`,
-    ...detail,
-  ].join('\n');
+  return [`Tables: ${all.join(', ') || '(none)'}`, ...detail].join('\n');
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

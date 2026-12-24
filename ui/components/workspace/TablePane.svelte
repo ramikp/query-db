@@ -194,6 +194,7 @@
       <button class="btn" onclick={() => ws.reopen(t.ddl!)}><Icon name="query" size={13} />Open in query tab</button>
     {/if}
     {#if t.view === 'structure' && !ws.browse}
+      {#if t.kind !== 'view'}<button class="btn danger" disabled={ws.readOnly} data-tip={ws.readOnly ? RO : undefined} data-tip-pos="end" onclick={() => (ws.truncating = { name: t.name, kind: t.kind })}><Icon name="eraser" size={13} />Truncate {t.kind}</button>{/if}
       <button class="btn danger" disabled={ws.readOnly} data-tip={ws.readOnly ? RO : undefined} data-tip-pos="end" onclick={() => (ws.dropping = { name: t.name, kind: t.kind })}><Icon name="trash" size={13} />Drop {t.kind}</button>
     {/if}
     {#if t.view === 'data' && allCols.length}

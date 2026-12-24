@@ -72,6 +72,12 @@ export function addColumnSql(driver: string, table: string, c: NewColumn): strin
 export const dropSql = (driver: string, kind: string, name: string): string =>
   driver === 'mongodb' ? JSON.stringify({ drop: name }) : `DROP ${kind === 'view' ? 'VIEW' : 'TABLE'} ${quoteIdent(driver, name)};`;
 
+/** What empties a table or collection: TRUNCATE for most SQL, DELETE FROM where there is none, a `delete` command (JSON) for MongoDB. */
+export const truncateSql = (driver: string, name: string): string =>
+  driver === 'mongodb'
+    ? JSON.stringify({ delete: name, deletes: [{ q: {}, limit: 0 }] })
+    : `${['sqlite', 'duckdb', 'firebird'].includes(driver) ? 'DELETE FROM' : 'TRUNCATE TABLE'} ${quoteIdent(driver, name)};`;
+
 export interface TypeGroup { label: string; types: string[] }
 
 /** The type picker's list per driver. Any other type the database accepts can still be typed (Custom type…). */

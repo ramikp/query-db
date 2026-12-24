@@ -115,6 +115,7 @@ class Workspace {
   pickingDb = $state(false); // Open database dialog
   histOpen = $state(localStorage.getItem('querydb.history') === 'open'); // docked panel: stays open across connections and launches
   dropping = $state<Obj | null>(null);
+  truncating = $state<Obj | null>(null);
   // Focus requests: the editor / find box focus themselves when these change.
   pending = $state(0); // requests in flight: the progress line under the tabs shows while > 0
   status = $state(''); // shown in the path bar instead of the path while opening / refreshing
@@ -147,13 +148,21 @@ class Workspace {
   // The core keeps the connections themselves open; App.svelte closes them (and calls forget()).
   #kept = new Map<string, ReturnType<Workspace['snapshot']>>();
 
+  // The shown connection was disconnected: `conn` still points at it, but its state must not be kept again.
+  #dropped = false;
+
   snapshot() {
     const { hist, objs, objErr, filter, tabs, tab, dbs, schemas, info, readOnly } = this;
     return { hist, objs, objErr, filter, tabs, tab, dbs, schemas, info, readOnly, queryNo: this.#queryNo };
   }
 
+  // How many times each connection was opened fresh (not switched back to). The AI panel starts a new chat on each.
+  #sessions = new Map<string, number>();
+  session = (id: string) => this.#sessions.get(id) ?? 0;
+
   forget = (id: string) => {
     this.#kept.delete(id);
+    if (this.conn?.id === id) this.#dropped = true;
     for (const k of this.#diagrams.keys()) if (k.startsWith(`[${JSON.stringify(id)},`)) this.#diagrams.delete(k);
   };
 
@@ -167,9 +176,10 @@ class Workspace {
   staleDiagrams = () => this.#diagrams.clear();
 
   open(conn: Conn) {
-    if (this.conn) this.#kept.set(this.conn.id, this.snapshot());
+    if (this.conn && !this.#dropped) this.#kept.set(this.conn.id, this.snapshot());
+    this.#dropped = false;
     this.#gen++;
-    const panels = { status: '', showInfo: false, pickingDb: false, dropping: null, findTick: 0, locking: false };
+    const panels = { status: '', showInfo: false, pickingDb: false, dropping: null, truncating: null, findTick: 0, locking: false };
     const kept = this.#kept.get(conn.id);
     if (kept) {
       const { queryNo, ...rest } = kept;
@@ -180,6 +190,7 @@ class Workspace {
       return;
     }
     this.#queryNo = 0;
+    this.#sessions.set(conn.id, this.session(conn.id) + 1);
     Object.assign(this, {
       conn, hist: new QueryHistory(conn.id), objs: [], objErr: '', filter: '', tabs: [], tab: null,
       dbs: { current: null, all: [] }, schemas: { current: null, all: [] }, info: null, ...panels,
@@ -396,6 +407,11 @@ class Workspace {
   dropped = (name: string) => {
     for (const t of this.tabs.filter((t) => t.type === 'table' && t.name === name)) this.closeTab(t.id);
     this.loadObjects();
+  };
+
+  /** After a truncate: its open tabs show the empty table. */
+  truncated = (name: string) => {
+    for (const t of this.tabs) if (t.type === 'table' && t.name === name) loadTable(t);
   };
 
   /** The columns a new table starts with: an id key and one column with the default type. */

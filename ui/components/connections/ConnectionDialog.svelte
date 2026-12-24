@@ -10,15 +10,16 @@
 
   // Connection details as a modal dialog. Opened over the database picker (new), the connection list (edit)
   // or the Welcome page (a URL pasted into its search). New connections can also be filled from a pasted URL here. The native <dialog> gives Esc-to-close, a focus trap and a backdrop.
-  let { conn, kind: preKind, prefill, onclose, onchange, onsaved, ondeleted }: {
+  let { conn, kind: preKind, prefill, folders = [], onclose, onchange, onsaved, ondeleted }: {
     conn: Conn | null;
     kind?: string;
     prefill?: Prefill; // from a pasted connection URL (new connections only)
+    folders?: string[]; // folders already in use, offered as suggestions
     onclose: () => void;
     /** New connections only: back to the database picker. */
     onchange: () => void;
     /** `connect`: open the workspace after saving (Connect) or go to the connection list (Save). */
-    onsaved: (c: Conn, connect: boolean) => Promise<void>;
+    onsaved: (c: Conn, connect: boolean, reconnect: boolean) => Promise<void>; // reconnect: an open session is out of date
     ondeleted: () => void;
   } = $props();
 
@@ -28,6 +29,33 @@
   let tags = $state<string[]>(init.conn?.tags ?? ['LOCAL']);
   let name = $state(init.seed?.name ?? '');
   let folder = $state(init.conn?.folder ?? '');
+  let fopen = $state(false); // the folder suggestions
+  let fi = $state(-1); // highlighted suggestion
+  const typed = $derived(folder.trim());
+  const filtering = $derived(!!typed && !folders.includes(typed)); // text that is not a folder yet: search, and offer to create it
+  const showTw = $derived(!filtering && folders.some((f) => folders.some((o) => o.startsWith(f + '/')))); // the chevron column only exists when something has sub-folders
+  let closed = $state<string[]>([]); // collapsed folders in the tree
+  type Opt = { path: string; name: string; depth: number; kids: boolean; make?: boolean };
+  /** The suggestions: the folder tree when nothing is typed, else matching paths with "Create …" first. */
+  const fopts = $derived.by((): Opt[] => {
+    if (filtering) {
+      const q = typed.toLowerCase();
+      return [{ path: typed, name: typed, depth: 0, kids: false, make: true }, ...folders.filter((f) => f.toLowerCase().includes(q)).map((f) => ({ path: f, name: f, depth: 0, kids: false }))];
+    }
+    return folders
+      .filter((f) => !closed.some((c) => f.startsWith(c + '/')))
+      .map((f) => ({ path: f, name: f.slice(f.lastIndexOf('/') + 1), depth: f.split('/').length - 1, kids: folders.some((o) => o.startsWith(f + '/')) }));
+  });
+  const foldDir = (f: string) => (closed = closed.includes(f) ? closed.filter((x) => x !== f) : [...closed, f]);
+  const pick = (f: string) => { folder = f; fopen = false; };
+  function folderKey(ev: KeyboardEvent) {
+    if (ev.key === 'Escape' && fopen) { ev.preventDefault(); ev.stopPropagation(); fopen = false; return; } // closes the list, not the dialog
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      fopen = true;
+      fi = Math.max(-1, Math.min(fopts.length - 1, fi + (ev.key === 'ArrowDown' ? 1 : -1)));
+    } else if (ev.key === 'Enter' && fopen && fi >= 0) { ev.preventDefault(); pick(fopts[fi].path); }
+  }
   let host = $state(init.seed?.host ?? '');
   let port = $state(init.seed?.port ?? '');
   let user = $state(init.seed?.user ?? '');
@@ -102,6 +130,9 @@
     }
   }
 
+  // What a session is opened with. PROD is in it because it decides whether the connection opens read-only.
+  const opened = (c: Conn) => JSON.stringify([c.driver, c.host, c.port, c.user, c.database, !!c.srv, c.tls ?? '', c.ca_cert ?? '', c.tags.includes('PROD')]);
+
   async function save(connect: boolean) {
     const c = current();
     if (!c.name) return (status = { text: 'Give the connection a name.', cls: 'err' });
@@ -111,7 +142,7 @@
     try {
       const saved = await api.saveConnection(c, pw());
       savedId = saved.id;
-      await onsaved(saved, connect);
+      await onsaved(saved, connect, !!conn && (!!password || opened(conn) !== opened(saved)));
     } catch (e) {
       status = { text: errMsg(e), cls: 'err' };
     } finally {
@@ -166,10 +197,29 @@
           <!-- svelte-ignore a11y_autofocus -->
           <input bind:value={name} placeholder="shop-dev" autofocus />
         </label>
-        <label class="row">
-          <span>Folder</span>
-          <input bind:value={folder} placeholder="Optional, e.g. Client A/Prod" />
-        </label>
+        <div class="row">
+          <span id="folder-label">Folder</span>
+          <!-- Combobox: pick a folder already in use, or type a new name (it shows as "Create …"). -->
+          <div class="menu-wrap combo" onfocusout={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) fopen = false; }} role="presentation">
+            <input bind:value={folder} role="combobox" aria-labelledby="folder-label" aria-expanded={fopen} aria-controls="folder-menu" autocomplete="off"
+              placeholder="None (pick one or type a new name)"
+              onfocus={() => { fopen = true; fi = -1; }} oninput={() => { fopen = true; fi = -1; }} onclick={() => (fopen = true)} onkeydown={folderKey} />
+            {#if fopen && fopts.length}
+              <div class="menu" id="folder-menu" role="listbox">
+                {#each fopts as f, i (f.make ? '+' : f.path)}
+                  <div role="option" tabindex="-1" aria-selected={f.path === typed} class="opt" class:on={f.path === typed && !f.make} class:hot={i === fi}
+                    onmousedown={(ev) => ev.preventDefault()} onclick={() => pick(f.path)} onkeydown={null}>
+                    {#each { length: f.depth } as _, g}<i class="g"></i>{/each}
+                    {#if f.kids}
+                      <button type="button" class="tw" tabindex="-1" aria-label={closed.includes(f.path) ? 'Expand' : 'Collapse'} onmousedown={(ev) => ev.preventDefault()} onclick={(ev) => { ev.stopPropagation(); foldDir(f.path); }}><Icon name="chevron" size={13} class={closed.includes(f.path) ? 'shut' : ''} /></button>
+                    {:else if showTw}<i class="tw"></i>{/if}
+                    {#if f.make}<Icon name="plus" size={14} /><span>Create “{f.name}”</span>{:else}<Icon name="folder" size={14} /><span>{f.name}</span>{/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </div>
         <div class="row">
           <span id="env-label">Tags</span>
           <div class="envs" role="group" aria-labelledby="env-label">
@@ -316,6 +366,19 @@
   .row + .row { border-top: 1px solid var(--border-soft); }
   .row:focus-within { background: var(--row-hover); }
   .row:focus-within > span { color: var(--accent); }
+  .combo { flex: 1; min-width: 0; }
+  .combo input { width: 100%; }
+  .combo .menu { left: 0; right: 0; max-height: 220px; overflow-y: auto; }
+  .opt { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border-radius: 10px; font-size: 13px; color: var(--text); cursor: pointer; }
+  .opt:hover, .opt.hot { background: var(--hover); }
+  .opt.on { font-weight: 600; }
+  .opt > :global(svg) { flex: none; color: var(--text-3); }
+  .opt span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* tree guides: one 20px step per level with a thin vertical line under the parent's chevron */
+  .g { flex: none; align-self: stretch; width: 20px; margin-right: -6px; background: linear-gradient(var(--border), var(--border)) 9px 0 / 1px 100% no-repeat; }
+  .tw { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-3); cursor: pointer; }
+  button.tw:hover { background: var(--surface); color: var(--text); }
+  .tw :global(.shut) { transform: rotate(-90deg); }
   .row > span { flex: none; width: 76px; color: var(--text-2); }
   .row input:not([type='checkbox']) { flex: 1; min-width: 0; height: 40px; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 13px; }
   .row input.mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; }
