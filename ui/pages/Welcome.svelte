@@ -1,6 +1,6 @@
 <script lang="ts">
   // Start screen: brand panel on the left; on the right a search over saved connections.
-  // Recent connections by default; All shows every saved one as a folder tree. Tags filter from a menu in the search bar.
+  // Every saved connection, as a folder tree or a list (most recently used first). Tags filter from a menu in the search bar.
   // Search always looks through all of them. ↑/↓ move, Enter opens (⌘1–⌘9 too, unlabelled), the pencil (hover) edits.
   // Pasting a connection URL here skips the search and opens New connection filled in from it.
   import { keys, mod, vault } from '../lib/platform';
@@ -59,22 +59,20 @@
     }
   }
 
-  let opened = $state<string[]>([]); // expanded folders: every folder starts collapsed
+  let opened = $state<string[]>([]); // expanded folders: only the last-used connection's start open
   let picks = $state<string[]>([]); // tags chosen in the filter: a connection with any of them is shown
-  let recentOnly = $state(true);
-  const showAll = $derived(!recentOnly); // All is the folder view; Recent is a flat list
-  const RECENT = 6;
   const tags = $derived(allTags(conns.flatMap((c) => c.tags)).filter((t) => conns.some((c) => c.tags.includes(t))));
   const found = $derived(
-    q.trim() || showAll
-      ? conns.filter(
-          (c) => (!showAll || !picks.length || c.tags.some((t) => picks.includes(t)))
-            && (!q.trim() || `${c.name} ${c.kind} ${c.host} ${c.database} ${c.tags.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase())),
-        )
-      : conns.slice(0, RECENT),
+    conns.filter(
+      (c) => (!picks.length || c.tags.some((t) => picks.includes(t)))
+        && (!q.trim() || `${c.name} ${c.kind} ${c.host} ${c.database} ${c.tags.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase())),
+    ),
   );
-  // All view, no search: every connection on one page as a folder tree (folders first, unfiled last).
-  const grouped = $derived(showAll && !q.trim());
+  const VIEW = 'querydb.welcome.view';
+  let listView = $state(localStorage.getItem(VIEW) !== 'folders'); // list unless chosen otherwise
+  const setView = (list: boolean) => { listView = list; localStorage.setItem(VIEW, list ? 'list' : 'folders'); };
+  // The folder tree (folders first, unfiled last). The list view, and any search, are flat.
+  const grouped = $derived(!listView && !q.trim());
   // A folder is a path: "Client A/Prod" sits inside "Client A".
   const segs = (c?: Conn) => (c?.folder ?? '').split('/').map((s) => s.trim()).filter(Boolean);
   const paths = (c?: Conn) => segs(c).map((_, d, a) => a.slice(0, d + 1).join('/')); // every folder a connection sits in, outermost first
@@ -84,6 +82,13 @@
     for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i].localeCompare(y[i]);
     return y.length - x.length; // inside a folder: sub-folders first, then its own connections
   };
+  // Once, when the connections arrive: folders opened or closed by hand stay that way.
+  let expanded = false;
+  $effect(() => {
+    if (expanded || !conns.length) return;
+    expanded = true;
+    if (conns[0].last_used) opened = paths(conns[0]);
+  });
   const shown = $derived(grouped ? [...found].sort(byPath) : found);
   /** In the tree each top-level folder (and the unfiled rest) is one card; otherwise everything is a single plain group. */
   const groups = $derived.by(() => {
@@ -196,7 +201,7 @@
               autofocus
             />
             {#if q}<button type="button" class="clear" aria-label="Clear search" onclick={() => (q = '')}><Icon name="close" size={10} stroke={2.6} /></button>{/if}
-          {#if showAll && tags.length}
+          {#if tags.length}
             <!-- Tag filter: a button in the bar; the chosen tag shows as a chip with a ✕. -->
             <div class="menu-wrap" onfocusout={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) tagMenu = false; }}
               onkeydown={(ev) => { if (ev.key === 'Escape') tagMenu = false; }} role="presentation">
@@ -219,9 +224,9 @@
               {/if}
             </div>
           {/if}
-          <span class="seg" role="tablist" aria-label="Show">
-            <button type="button" role="tab" aria-selected={!showAll} class:on={!showAll} aria-label="Recent" data-tip="Recent" onclick={() => { recentOnly = true; picks = []; }}><Icon name="history" size={14} /></button>
-            <button type="button" role="tab" aria-selected={showAll} class:on={showAll} aria-label="All connections" data-tip="All ({conns.length})" onclick={() => { recentOnly = false; picks = []; }}><Icon name="grid" size={14} /></button>
+          <span class="seg" role="tablist" aria-label="View">
+            <button type="button" role="tab" aria-selected={!listView} class:on={!listView} aria-label="Folder view" data-tip="Folders" onclick={() => setView(false)}><Icon name="folder" size={14} /></button>
+            <button type="button" role="tab" aria-selected={listView} class:on={listView} aria-label="List view" data-tip="List" onclick={() => setView(true)}><Icon name="rows" size={14} /></button>
           </span>
           </label>
         </div>
@@ -364,14 +369,14 @@
   .clear { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--text-3); color: var(--surface); cursor: pointer; }
   .clear:hover { background: var(--text-2); }
 
-  /* Recent | All | Folders */
+  /* Folders | List */
   .seg { flex: none; display: flex; padding: 3px; border-radius: 999px; background: var(--hover); }
   .seg button {
-    display: flex; align-items: center; gap: 6px; justify-content: center; width: 34px; height: 28px; padding: 0; border: 0; border-radius: 999px;
-    background: none; color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; width: 34px; height: 28px; padding: 0; border: 0; border-radius: 999px;
+    background: none; color: var(--text-2); cursor: pointer;
   }
   .seg button:hover { color: var(--text); }
-  .seg button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06); }
+  .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06); }
   :global([data-theme='dark']) .seg button.on { background: color-mix(in srgb, var(--text) 16%, var(--surface)); box-shadow: none; }
   .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .foot .tag { font-size: 9px; padding: 1px 6px; letter-spacing: 0.05em; }
@@ -389,32 +394,30 @@
 
   .body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); grid-auto-rows: min-content; gap: 12px; align-content: start; padding: 10px 10px 12px; }
 
-  /* Recent: one connection per line */
+  /* List view and search results: one connection per line */
   .body.list { grid-template-columns: 1fr; gap: 8px; }
   .list .conn { flex-direction: row; align-items: center; gap: 16px; min-height: 64px; padding: 10px 16px; }
   .list .id { flex: 1; padding-right: 0; }
   .list .foot { margin-top: 0; flex: none; gap: 16px; }
   .list .tools { top: 50%; transform: translateY(-50%); }
-  /* Recent and search results: plain rows like the tree, no card borders; a soft highlight on hover. */
+  /* List view and search results: plain rows like the tree, no card borders; a soft highlight on hover. */
   .body.list:not(.tree) { gap: 2px; }
   .list:not(.tree) .conn { min-height: 56px; padding: 8px 12px; border-color: transparent; border-radius: 10px; background: none; }
   .list:not(.tree) .row.on:hover .conn, .launcher.nav .list:not(.tree) .row.on .conn { border-color: transparent; background: var(--hover); box-shadow: none; }
   .list:not(.tree) .tools { background: var(--hover); }
 
-  /* Folder tree: each top-level folder is one soft card holding its connections (and sub-folders), so the groups read at a glance.
+  /* Folder tree: each top-level folder is one group holding its connections (and sub-folders), set apart by space alone: no lines, no background.
      Folders get an orange tile, connections a tile in their database's colour; children step in by the chevron's width. */
-  .body.tree { display: flex; flex-direction: column; gap: 0; padding-top: 4px; }
+  .body.tree { display: flex; flex-direction: column; gap: 8px; padding: 6px 4px 4px; }
   .group:not(.card) { display: contents; }
-  /* The folder groups stack inside the panel, a hairline between them. */
-  .group.card { display: flex; flex-direction: column; gap: 4px; padding: 3px 4px; }
-  .group.card + .group.card::before { content: ''; height: 1px; margin: 0 6px 1px; background: var(--border-soft); }
+  .group.card { display: flex; flex-direction: column; gap: 0; padding: 1px 4px; }
   .tree .row { margin-left: calc(var(--d, 0) * 26px); }
-  .tree .conn { min-height: 52px; padding: 4px 10px; gap: 12px; border-color: transparent; border-radius: 10px; background: none; }
+  .tree .conn { min-height: 46px; padding: 4px 10px; gap: 12px; border-color: transparent; border-radius: 10px; background: none; }
   .tree .txt b { font-size: 14px; }
   .tree .row.on:hover .conn, .launcher.nav .tree .row.on .conn { border-color: transparent; background: var(--hover); box-shadow: none; }
   .tree .tools { top: 50%; background: var(--hover); }
   .dbi { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, currentColor 12%, transparent); }
-  .folder { display: flex; align-items: center; gap: 8px; width: 100%; height: 52px; padding: 0 12px 0 calc(6px + var(--d, 0) * 26px); border: 0; border-radius: 10px; background: none; font: inherit; color: var(--text); cursor: pointer; }
+  .folder { display: flex; align-items: center; gap: 8px; width: 100%; height: 46px; padding: 0 12px 0 calc(6px + var(--d, 0) * 26px); border: 0; border-radius: 10px; background: none; font: inherit; color: var(--text); cursor: pointer; }
   .folder:hover { background: var(--hover); }
   .folder:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .folder .tw { flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--text-3); }

@@ -11,6 +11,7 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ### Changed
 
+- The welcome screen shows every saved connection, as a list, most recently used first, or as a folder tree (the folder of the last-used connection starts expanded). The list is the default and your choice is remembered. This replaces the Recent view.
 - The AI assistant now uses tool calling: it runs read queries itself, reads the first 30 rows of each result, fixes a query that fails, and makes CSV files for export questions (a Download button appears under its reply). Only a single plain read query is run; anything that writes is shown for you to run. Settings has a "Share result rows with the assistant" switch: off, it only sees column names and row counts. Servers or models without tool support, and MongoDB, Neo4j, Redis and OpenSearch connections, keep the previous write-it-and-you-run-it flow.
 
 ### Added
