@@ -19,7 +19,7 @@
     /** New connections only: back to the database picker. */
     onchange: () => void;
     /** `connect`: open the workspace after saving (Connect) or go to the connection list (Save). */
-    onsaved: (c: Conn, connect: boolean) => Promise<void>;
+    onsaved: (c: Conn, connect: boolean, reconnect: boolean) => Promise<void>; // reconnect: an open session is out of date
     ondeleted: () => void;
   } = $props();
 
@@ -130,6 +130,9 @@
     }
   }
 
+  // What a session is opened with. PROD is in it because it decides whether the connection opens read-only.
+  const opened = (c: Conn) => JSON.stringify([c.driver, c.host, c.port, c.user, c.database, !!c.srv, c.tls ?? '', c.ca_cert ?? '', c.tags.includes('PROD')]);
+
   async function save(connect: boolean) {
     const c = current();
     if (!c.name) return (status = { text: 'Give the connection a name.', cls: 'err' });
@@ -139,7 +142,7 @@
     try {
       const saved = await api.saveConnection(c, pw());
       savedId = saved.id;
-      await onsaved(saved, connect);
+      await onsaved(saved, connect, !!conn && (!!password || opened(conn) !== opened(saved)));
     } catch (e) {
       status = { text: errMsg(e), cls: 'err' };
     } finally {

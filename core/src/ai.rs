@@ -27,9 +27,9 @@ pub(crate) async fn ai_set_key(url: String, key: String) -> R<()> {
 }
 
 /// The model's next message: its text, or the `tool_calls` it wants run. `tools`: OpenAI-style function definitions;
-/// none or empty sends a plain chat.
+/// none or empty sends a plain chat. `agent`: set when an agent makes the call; sent as the `x-agent-id` header.
 #[tauri::command]
-pub(crate) async fn ai_chat(url: String, model: String, messages: Vec<Value>, tools: Option<Vec<Value>>) -> R<Value> {
+pub(crate) async fn ai_chat(url: String, model: String, messages: Vec<Value>, tools: Option<Vec<Value>>, agent: Option<String>) -> R<Value> {
     check_url(&url)?;
     let key = password(&account(&url)).await?;
     let mut body = json!({ "model": model, "messages": messages });
@@ -39,6 +39,12 @@ pub(crate) async fn ai_chat(url: String, model: String, messages: Vec<Value>, to
     let mut req = client()?.post(endpoint(&url, "chat/completions")).json(&body);
     if !key.is_empty() {
         req = req.bearer_auth(key);
+    }
+    if let Some(id) = agent.filter(|a| !a.is_empty()) {
+        if !agent_id_ok(&id) {
+            return Err("Bad agent id: use letters, digits, - and _ (up to 64).".into());
+        }
+        req = req.header("x-agent-id", id);
     }
     let (status, body) = send(req, &url).await?;
     message(status.is_success(), &body).map_err(|e| format!("AI server ({status}): {e}"))
@@ -59,6 +65,10 @@ pub(crate) async fn ai_models(url: String, key: String) -> R<Vec<String>> {
     }
     let (status, body) = send(req, &url).await?;
     models(status.is_success(), &body).map_err(|e| format!("AI server ({status}): {e}"))
+}
+
+fn agent_id_ok(id: &str) -> bool {
+    id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 fn endpoint(url: &str, path: &str) -> String {
@@ -119,7 +129,7 @@ fn failure(v: &Value, body: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_url, message, models};
+    use super::{agent_id_ok, check_url, message, models};
 
     #[test]
     fn plain_http_only_to_this_machine() {
@@ -136,6 +146,14 @@ mod tests {
         assert_eq!(message(false, r#"{"error":{"message":"bad key"}}"#).unwrap_err(), "bad key");
         assert_eq!(message(false, r#"{"error":"model not found"}"#).unwrap_err(), "model not found");
         assert_eq!(message(false, "nope").unwrap_err(), "nope");
+    }
+
+    #[test]
+    fn agent_ids_are_plain_header_values() {
+        assert!(agent_id_ok("data-analyst"));
+        assert!(!agent_id_ok("data analyst"));
+        assert!(!agent_id_ok("a\r\nx-evil: 1"));
+        assert!(!agent_id_ok(&"a".repeat(65)));
     }
 
     #[test]

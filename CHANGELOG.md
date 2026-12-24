@@ -4,12 +4,20 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- Reconnecting after a disconnect no longer shows the database, schema list and objects from the earlier session.
+- Changing an open connection's host, port, user, password, database or TLS settings now disconnects it, so the next open uses the new settings.
+
 ### Changed
 
-- The AI assistant now uses tool calling: it runs read queries itself, reads the first 30 rows of each result, fixes a query that fails, and makes CSV files for export questions (a Download button appears under its reply). Only a single plain read query is run; anything that writes is shown for you to run. Settings has a "Share result rows with the assistant" switch: off, it only sees column names and row counts. Servers or models without tool support, and MongoDB, Neo4j, Redis and OpenSearch connections, keep the previous write-it-and-you-run-it flow.
+- The welcome screen shows every saved connection, as a list, most recently used first, or as a folder tree (the folder of the last-used connection starts expanded). The list is the default and your choice is remembered. This replaces the Recent view.
+- The AI assistant uses tool calling: it answers straight away, or runs read queries (`run_query`), makes CSV files (`export_csv`) and looks up the columns of tables it wasn't sent (`describe_table`), then replies from the real results, in up to 5 model calls. A failed query goes back to the model to fix. With a server that doesn't support tools, it works out what you want first, then writes and runs one read query per check, retrying a failed one up to 3 times. Only a single plain read query is ever run; statements that change data are written out for you to run. Settings has a "Share result rows with the assistant" switch (off: it only sees column names and row counts). A new Stop button ends a run after the call in progress. On MongoDB, Neo4j, Redis and OpenSearch connections nothing is run: you get the query to run yourself.
 
 ### Added
 
+- Data quality checker, an agent in the AI panel: press it above the question box (type a goal first, or run it as is). It plans up to 10 checks, runs one read query per check, fixes and retries a failed query, and reports the problems rated High, Medium or Low. Only its model calls carry the `x-agent-id: data-quality` header. On SQL connections only.
+- The AI assistant can keep several servers, each with its own model and key. Add or remove them in AI settings, and switch from the line under the question box.
 - Truncate: right-click a table or collection in the sidebar, or use the button on its Structure tab, to delete every row and keep the table. You type its name to confirm, and the SQL is shown first. SQLite, DuckDB and Firebird use `DELETE FROM`; MongoDB uses a `delete` command.
 - Firebird: browse and edit like any SQL database (Firebird 3 or newer), over the pure-Rust rsfbclient driver (no fbclient library needed). The Database field is the path or alias on the server. Read-only connections use a read-only transaction.
 - SAP HANA: browse and edit like any SQL database, over the pure-Rust hdbconnect driver (nothing to install). Tick TLS for HANA Cloud (port 443). Read-only connections refuse writes and roll back.

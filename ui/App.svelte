@@ -276,7 +276,8 @@
         folders={folders}
         onchange={() => newConnection()}
         onclose={() => (dialog = null)}
-        onsaved={async (c, connect) => {
+        onsaved={async (c, connect, reconnect) => {
+          if (reconnect && openIds.includes(c.id)) await closeConn(c.id); // open() would only switch to the old session
           await reload();
           if (connect) await open(c.id); // throws on failure: the dialog stays open and shows why
           else go('home');
