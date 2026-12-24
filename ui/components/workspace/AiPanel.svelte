@@ -4,7 +4,7 @@
   import { ai, chats, deleteChat, files, openChat, prepare, removeServer, resetAll, saveSettings, selectChat, send, stopRun, target, togglePin, useServer, type Action, type Server } from '../../lib/ai.svelte';
   import { untrack } from 'svelte';
   import { newest, type Chat, type Step } from '../../lib/ai-chats';
-  import { format, parts } from '../../lib/ai';
+  import { canRun, format, parts } from '../../lib/ai';
   import { save as saveDialog } from '@tauri-apps/plugin-dialog';
   import { api, errMsg, toCsv, type Page } from '../../lib/api';
   import { fileName, isFile } from '../../lib/kinds';
@@ -236,6 +236,14 @@
     } catch (e) {
       note = errMsg(e);
     }
+  }
+
+  // The agent takes what's typed as its goal; with an empty box it uses its own.
+  async function check() {
+    const goal = draft;
+    listing = false;
+    draft = '';
+    if (!(await send(goal, undefined, 'data-quality'))) draft = goal;
   }
 
   async function submit(text = draft) {
@@ -486,11 +494,14 @@
 
   {#if ai.model && !setup && (ai.full || !listing)}
   <div class="foot">
-    {#if sql}
+    {#if sql || canRun(ws.conn.driver)}
       <div class="quick">
-        {#each [['explain', 'Explain query'], ['optimize', 'Optimize'], ['fix', 'Fix error']] as [a, label] (a)}
-          {#if a !== 'fix' || ws.cur?.err}<button class="pill" disabled={ai.busy} onclick={() => { listing = false; send('', a as Action); }}>{label}</button>{/if}
-        {/each}
+        {#if canRun(ws.conn.driver)}<button class="pill agent" disabled={ai.busy} title="An agent that checks for empty values, duplicates, broken links and odd values. Type a goal first, or run it as is." onclick={check}><Icon name="wand" size={12} />Data quality checker</button>{/if}
+        {#if sql}
+          {#each [['explain', 'Explain query'], ['optimize', 'Optimize'], ['fix', 'Fix error']] as [a, label] (a)}
+            {#if a !== 'fix' || ws.cur?.err}<button class="pill" disabled={ai.busy} onclick={() => { listing = false; send('', a as Action); }}>{label}</button>{/if}
+          {/each}
+        {/if}
       </div>
     {/if}
     <div class="ask">
@@ -555,6 +566,7 @@
   .pill { min-height: 28px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
   .pill:hover:not(:disabled) { border-color: var(--text-3); }
   .pill:disabled { opacity: 0.5; cursor: default; }
+  .pill.agent { display: inline-flex; align-items: center; gap: 5px; }
 
   .setup { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px 14px; }
   .full .setup { padding-inline: max(24px, calc((100% - 440px) / 2)); }

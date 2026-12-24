@@ -16,6 +16,7 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ### Added
 
+- Data quality checker, an agent in the AI panel: press it above the question box (type a goal first, or run it as is). It plans up to 10 checks, runs one read query per check, fixes and retries a failed query, and reports the problems rated High, Medium or Low. Only its model calls carry the `x-agent-id: data-quality` header. On SQL connections only.
 - The AI assistant can keep several servers, each with its own model and key. Add or remove them in AI settings, and switch from the line under the question box.
 - Truncate: right-click a table or collection in the sidebar, or use the button on its Structure tab, to delete every row and keep the table. You type its name to confirm, and the SQL is shown first. SQLite, DuckDB and Firebird use `DELETE FROM`; MongoDB uses a `delete` command.
 - Firebird: browse and edit like any SQL database (Firebird 3 or newer), over the pure-Rust rsfbclient driver (no fbclient library needed). The Database field is the path or alias on the server. Read-only connections use a read-only transaction.

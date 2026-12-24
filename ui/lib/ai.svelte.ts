@@ -2,7 +2,7 @@
 // conversations of each connection (ai-chats.ts). Names, types, indexes, your question, the current query and
 // (for Fix) its error are sent. So are the first rows of what the assistant's own read queries return, unless "Share rows" is off.
 import { canRun, isRead, language, mentionedFirst, parts, schemaText, type Table } from './ai';
-import { assistant, toolLoop, type AgentResult, type Intent, type ToolCtx } from './agents';
+import { assistant, quality, QUALITY_GOAL, QUALITY_ID, toolLoop, type AgentResult, type Intent, type ToolCtx } from './agents';
 import { clearChats, loadChats, storeChats, title, type Chat, type Step } from './ai-chats';
 import { api, errMsg, toCsv } from './api';
 import { ws } from './workspace.svelte';
@@ -206,7 +206,7 @@ export function stopRun() {
 const noTools = new Set<string>();
 
 /** Runs the assistant with the app's model, read-only query runner and step list: the tool loop, or else the graph. */
-async function runAssistant(question: string, forced: Intent | undefined, history: string, all: string[], tables: Table[], asked: string): Promise<AgentResult> {
+async function runAssistant(question: string, forced: Intent | undefined, history: string, all: string[], tables: Table[], asked: string, agent?: typeof QUALITY_ID): Promise<AgentResult> {
   const driver = ws.conn.driver, hist = ws.hist; // the connection it runs on
   const same = () => {
     if (at() !== asked) throw new Error('The connection changed. Ask again.');
@@ -220,7 +220,7 @@ async function runAssistant(question: string, forced: Intent | undefined, histor
     canRun: canRun(driver),
     forced,
     chat: async (system, user) => {
-      const m = await api.aiChat(ai.url, ai.model, [{ role: 'system', content: system }, { role: 'user', content: user }]);
+      const m = await api.aiChat(ai.url, ai.model, [{ role: 'system', content: system }, { role: 'user', content: user }], undefined, agent); // only an agent's calls carry its id
       return m.content ?? '';
     },
     turn: (messages, tools) => {
@@ -257,6 +257,7 @@ async function runAssistant(question: string, forced: Intent | undefined, histor
     finish: (label, detail) => void (ai.steps[ai.steps.length - 1] = { label, detail }),
     stopped: () => ai.stopping,
   };
+  if (agent) return quality({ ...ctx, sharesRows: ai.rows }, question);
   if (!forced && ctx.canRun && !noTools.has(server)) {
     const answer = await toolLoop(ctx, question);
     if (answer) return answer;
@@ -272,14 +273,18 @@ function historyText(msgs: { role: string; content: string; show: string }[]): s
   return lines.length ? `Earlier in this conversation:\n${lines.join('\n')}\n\n` : '';
 }
 
-/** Sends a typed question, or one of the actions on the current query. Returns false if nothing was added to the chat. */
-export async function send(question: string, action?: Action): Promise<boolean> {
+/**
+ * Sends a typed question, one of the actions on the current query, or a goal for an agent (empty: its own goal).
+ * Returns false if nothing was added to the chat.
+ */
+export async function send(question: string, action?: Action, agent?: typeof QUALITY_ID): Promise<boolean> {
   const q = ws.cur;
-  const ask = action ? ASK[action] : question.trim();
-  if (ai.busy || !ask) return false;
+  const typed = question.trim();
+  const ask = action ? ASK[action] : agent ? typed || QUALITY_GOAL : typed;
+  if (ai.busy || !ask || (agent && !canRun(ws.conn.driver))) return false;
   ai.open = true;
   if (!ai.model) return void (ai.err = 'Choose a server and model first.'), false;
-  const sql = action === 'explain' || action === 'optimize' ? target() : q?.sql.trim(); // before the chat changes
+  const sql = agent ? '' : action === 'explain' || action === 'optimize' ? target() : q?.sql.trim(); // before the chat changes
   const error = action === 'fix' ? q?.err : '';
   const content = [ask, sql && `Current query:\n\`\`\`\n${sql}\n\`\`\``, error && `Error:\n${error}`].filter(Boolean).join('\n\n');
   const conn = ws.conn.id, asked = at();
@@ -293,7 +298,8 @@ export async function send(question: string, action?: Action): Promise<boolean> 
   choose(conn, id);
   const chat = list.find((c) => c.id === id)!; // the stored (reactive) copy
   const history = historyText(chat.msgs); // before the new question is added
-  chat.msgs.push({ role: 'user', content, show: ask });
+  const show = !agent ? ask : typed ? `Data quality check: ${typed}` : 'Data quality check';
+  chat.msgs.push({ role: 'user', content, show });
   chat.at = Math.floor(Date.now() / 1000);
   const started = performance.now();
   ai.busy = true;
@@ -302,7 +308,7 @@ export async function send(question: string, action?: Action): Promise<boolean> 
   ai.err = '';
   try {
     const { all, tables } = await ws.track(schema(content, action === 'optimize', asked));
-    const answer = await ws.track(runAssistant(content, action || !canRun(ws.conn.driver) ? 'answer' : undefined, history, all, tables, asked));
+    const answer = await ws.track(runAssistant(content, action || !canRun(ws.conn.driver) ? 'answer' : undefined, history, all, tables, asked, agent));
     const reply = answer.text.trim() || (answer.exports.length ? 'The file is ready.' : 'The model sent no answer. Try asking again.');
     const work = { ms: Math.round(performance.now() - started), steps: $state.snapshot(ai.steps) };
     chat.msgs.push({ role: 'assistant', content: reply, show: reply, work, exports: answer.exports });
