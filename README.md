@@ -10,9 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ramikp/query-db/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ramikp/query-db" /></a>
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue" /></a>
-  <a href="https://ramikp.github.io/query-db/">User guide</a>
+  <a href="https://github.com/ramikp/query-db/releases/latest"><img alt="Download QueryDB" src="https://img.shields.io/badge/Download-QueryDB-2ea44f?style=for-the-badge&logo=github&logoColor=white" /></a>
+  <a href="https://ramikp.github.io/query-db/"><img alt="User guide" src="https://img.shields.io/badge/User%20guide-read-0a84ff?style=for-the-badge&logo=readthedocs&logoColor=white" /></a>
+  <a href="https://github.com/ramikp/query-db/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ramikp/query-db?style=for-the-badge" /></a>
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue?style=for-the-badge" /></a>
 </p>
 
 ## Why QueryDB
