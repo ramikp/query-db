@@ -70,16 +70,54 @@ pub(crate) fn save(app: &AppHandle, all: &[Conn]) -> R<()> {
     std::fs::rename(tmp, path).map_err(|e| e.to_string())
 }
 
-pub(crate) fn keychain(id: &str) -> R<keyring::Entry> {
+fn keychain(id: &str) -> R<keyring::Entry> {
     keyring::Entry::new("QueryDB", id).map_err(|e| e.to_string())
 }
 
+// Every secret lives in ONE keychain item (a JSON map), read once per run: macOS asks permission per item, so one item
+// means one prompt instead of one per connection, AI key and the store key.
+type Vault = std::collections::BTreeMap<String, String>;
+static VAULT: std::sync::Mutex<Option<Vault>> = std::sync::Mutex::new(None);
+const VAULT_ITEM: &str = "vault";
+
+fn locked<T>(f: impl FnOnce(&mut Vault) -> R<T>) -> R<T> {
+    let mut g = VAULT.lock().unwrap_or_else(|e| e.into_inner());
+    if g.is_none() {
+        *g = Some(match keychain(VAULT_ITEM)?.get_password() {
+            Ok(j) => serde_json::from_str(&j).map_err(|_| "the saved passwords are damaged".to_string())?,
+            Err(keyring::Error::NoEntry) => Vault::new(),
+            Err(e) => return Err(e.to_string()),
+        });
+    }
+    f(g.as_mut().unwrap())
+}
+
+fn flush(v: &Vault) -> R<()> {
+    keychain(VAULT_ITEM)?.set_password(&serde_json::to_string(v).unwrap()).map_err(|e| e.to_string())
+}
+
+/// The secret for `id`, or "". One saved by an older version in its own keychain item is moved into the vault.
 pub(crate) async fn password(id: &str) -> R<String> {
     let id = id.to_string();
-    tauri::async_runtime::spawn_blocking(move || match keychain(&id)?.get_password() {
-        Ok(p) => Ok(p),
-        Err(keyring::Error::NoEntry) => Ok(String::new()),
-        Err(e) => Err(e.to_string()),
+    tauri::async_runtime::spawn_blocking(move || {
+        locked(|v| {
+            if let Some(p) = v.get(&id) {
+                return Ok(p.clone());
+            }
+            match keychain(&id)?.get_password() {
+                Ok(p) => {
+                    v.insert(id.clone(), p.clone());
+                    if let Err(e) = flush(v) {
+                        v.remove(&id);
+                        return Err(e);
+                    }
+                    let _ = keychain(&id)?.delete_credential();
+                    Ok(p)
+                }
+                Err(keyring::Error::NoEntry) => Ok(String::new()),
+                Err(e) => Err(e.to_string()),
+            }
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -89,15 +127,18 @@ pub(crate) async fn password(id: &str) -> R<String> {
 pub(crate) async fn set_password(id: &str, pw: String) -> R<()> {
     let id = id.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        let e = keychain(&id)?;
-        if pw.is_empty() {
-            match e.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                Err(err) => Err(err.to_string()),
+        locked(|v| {
+            let before = v.clone();
+            if pw.is_empty() { v.remove(&id); } else { v.insert(id.clone(), pw); }
+            if let Err(e) = flush(v) {
+                *v = before;
+                return Err(e);
             }
-        } else {
-            e.set_password(&pw).map_err(|e| e.to_string())
-        }
+            if let Ok(old) = keychain(&id) {
+                let _ = old.delete_credential(); // a leftover per-item copy from an older version
+            }
+            Ok(())
+        })
     })
     .await
     .map_err(|e| e.to_string())?

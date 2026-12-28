@@ -1,14 +1,17 @@
 <script lang="ts">
   // A query tab: highlighted editor with line numbers, status bar (cursor, row limit, Run), results, CSV export.
   import { keys, mod } from '../../lib/platform';
-  import { save as saveDialog } from '@tauri-apps/plugin-dialog';
+  import { ask, save as saveDialog } from '@tauri-apps/plugin-dialog';
+  import { offerReveal } from '../../lib/dialog';
   import { api, errMsg, toCsv } from '../../lib/api';
-  import { beautify, editableTable, exportName, highlight, shoutKeyword, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
+  import { beautify, bindParams, editableTable, paramNames, type ParamFormat, exportName, highlight, shoutKeyword, quoteHint,quoteIdent, statementAt, suggest, type Suggestion } from '../../lib/sql';
   import { fmt, loadTable, ws } from '../../lib/workspace.svelte';
   import { duration, fileName } from '../../lib/kinds';
   import { ai, send } from '../../lib/ai.svelte';
+  import { assistant, general, isDangerous } from '../../lib/prefs.svelte';
   import Grid from '../shared/Grid.svelte';
   import Icon from '../icons/Icon.svelte';
+  import Modal from '../shared/Modal.svelte';
 
   import { untrack } from 'svelte';
 
@@ -91,6 +94,19 @@
   });
 
   /** Runs the selection if there is one, otherwise the statement at the cursor (MongoDB: the whole JSON). */
+  // The values dialog for query params; remembered per name until the app closes.
+  const lastParams: Record<string, string> = {};
+  let ask_ = $state<{ names: string[]; values: Record<string, string>; done: (v: Record<string, string> | null) => void } | null>(null);
+  const askParams = (names: string[]) => new Promise<Record<string, string> | null>((done) => (ask_ = { names, values: Object.fromEntries(names.map((n) => [n, lastParams[n] ?? ''])), done }));
+
+  async function sure(s: string) {
+    try {
+      return await ask(`${s.trim().slice(0, 200)}\n\nThis can change or remove many rows at once. Run it?`, { title: 'Run this statement?', kind: 'warning', okLabel: 'Run' });
+    } catch {
+      return true; // no dialog available: don't block the query
+    }
+  }
+
   async function run() {
     const e = editor;
     let s = e && e.selectionStart !== e.selectionEnd ? q.sql.slice(e.selectionStart, e.selectionEnd)
@@ -99,6 +115,16 @@
     if (!s.trim() || q.running) return;
     if (ws.search && !REQ_LINE.test(s.trimStart()) && !path) return void (q.err = 'Enter the endpoint above the editor, like api_logs/_search.');
     s = withReq(s);
+    if (general.paramsOn && !mongo && !ws.search && !ws.kv) {
+      const fmt = general.paramFormat as ParamFormat;
+      const names = paramNames(s, fmt, general.paramsInStrings);
+      if (names.length) {
+        const vals = await askParams(names);
+        if (!vals) return;
+        s = bindParams(s, fmt, general.paramsInStrings, vals);
+      }
+    }
+    if (general.confirmDanger && !mongo && !ws.search && !ws.kv && isDangerous(s) && !(await sure(s))) return;
     const tab = q; // you may switch tabs while it runs
     tab.running = true;
     tab.run = crypto.randomUUID();
@@ -141,7 +167,7 @@
 
   async function complete() {
     const e = editor, n = ++asked;
-    if (!e || mongo || ws.browse || accepting || e.selectionStart !== e.selectionEnd) return void (ac = null);
+    if (!e || !general.suggest || mongo || ws.browse || accepting || e.selectionStart !== e.selectionEnd) return void (ac = null);
     const sql = e.value, pos = e.selectionStart, objs = ws.objs;
     const tables = objs.filter((o) => o.kind !== 'function').map((o) => o.name);
     const known = cache.get(objs) ?? new Map<string, Promise<string[]>>();
@@ -181,7 +207,7 @@
   /** select␣ becomes SELECT␣ as you type, like a real query. Not for MongoDB's JSON. */
   function shout(ev: InputEvent) {
     const e = editor!;
-    if (mongo || ws.search || ws.kv || accepting || ev.isComposing || !['insertText', 'insertLineBreak'].includes(ev.inputType) || e.selectionStart !== e.selectionEnd) return;
+    if (!general.upperKeywords || mongo || ws.search || ws.kv || accepting || ev.isComposing || !['insertText', 'insertLineBreak'].includes(ev.inputType) || e.selectionStart !== e.selectionEnd) return;
     const k = shoutKeyword(e.value, e.selectionStart);
     if (!k) return;
     const caret = e.selectionStart;
@@ -195,14 +221,28 @@
   function onkey(ev: KeyboardEvent) {
     if (ev.key === 'Enter' && mod(ev)) { ev.preventDefault(); closeSuggestions(); run(); return; }
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return closeSuggestions();
-    if (!ac) return;
-    const move = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0;
-    if (move) ac.i = (ac.i + move + ac.items.length) % ac.items.length;
-    else if ((ev.key === 'Enter' || ev.key === 'Tab') && !ev.shiftKey) accept(ac.items[ac.i]);
-    else if (ev.key === 'Escape') closeSuggestions();
-    else return;
-    ev.preventDefault();
-    ev.stopPropagation();
+    if (ac) {
+      const move = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0;
+      const k = general.completeKey;
+      if (move) ac.i = (ac.i + move + ac.items.length) % ac.items.length;
+      else if (((ev.key === 'Enter' && k !== 'tab') || (ev.key === 'Tab' && k !== 'enter')) && !ev.shiftKey) accept(ac.items[ac.i]);
+      else if (ev.key === 'Escape') closeSuggestions();
+      else if (ev.key !== 'Tab' && ev.key !== 'Enter') return;
+      else closeSuggestions(); // the other key falls through to its normal job
+      if (move || ev.key === 'Escape' || (ev.key === 'Enter' && k !== 'tab') || (ev.key === 'Tab' && k !== 'enter')) { ev.preventDefault(); ev.stopPropagation(); return; }
+    }
+    const e = editor!;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing) return;
+    const type = (text: string) => { accepting = true; document.execCommand('insertText', false, text); accepting = false; }; // keeps undo
+    if (ev.key === 'Tab' && !ev.shiftKey && !/\n/.test(e.value.slice(e.selectionStart, e.selectionEnd))) {
+      ev.preventDefault();
+      type(general.indentTabs ? '\t' : ' '.repeat(general.indentSize));
+    } else if (general.autoClose && !mongo && !ws.search && !ws.kv && e.selectionStart === e.selectionEnd) {
+      const next = e.value[e.selectionStart], prev = e.value[e.selectionStart - 1] ?? '';
+      const close = ({ '(': ')', '[': ']', "'": "'", '"': '"' } as Record<string, string>)[ev.key];
+      if (')]\'"'.includes(ev.key) && next === ev.key) { ev.preventDefault(); e.setSelectionRange(e.selectionStart + 1, e.selectionStart + 1); }
+      else if (close && !(close === ev.key && /\w/.test(prev))) { ev.preventDefault(); type(ev.key + close); e.setSelectionRange(e.selectionStart - 1, e.selectionStart - 1); }
+    }
   }
 
   /** Reformats the selection if there is one, otherwise the whole editor. ⌘Z undoes it. */
@@ -210,7 +250,7 @@
     const e = editor!;
     const all = e.selectionStart === e.selectionEnd;
     try {
-      const out = beautify(ws.conn!.driver, all ? e.value : e.value.slice(e.selectionStart, e.selectionEnd));
+      const out = beautify(ws.conn!.driver, all ? e.value : e.value.slice(e.selectionStart, e.selectionEnd), { size: general.indentSize, tabs: general.indentTabs });
       closeSuggestions();
       e.focus();
       if (all) e.select();
@@ -246,6 +286,7 @@
       if (!path) return; // cancelled
       await api.saveText(path, toCsv(grid));
       q.info = `Exported ${grid.rows.length.toLocaleString()} rows to ${fileName(path)}`;
+      void offerReveal(path);
     } catch (e) {
       q.info = `Export failed: ${errMsg(e)}`;
     }
@@ -253,6 +294,15 @@
 </script>
 
 <svelte:window onclick={(ev) => limitWrap?.contains(ev.target as Node) || (limitOpen = false)} onkeydown={(e) => e.key === 'Escape' && (limitOpen = false)} />
+
+{#if ask_}
+  <Modal submit="Run" width={420} run={async () => { Object.assign(lastParams, ask_!.values); ask_!.done(ask_!.values); }} onclose={() => { ask_?.done(null); ask_ = null; }}>
+    {#snippet title()}Query parameters{/snippet}
+    {#each ask_.names as n (n)}
+      <label class="pfield"><span class="mono">{n}</span><!-- svelte-ignore a11y_autofocus --><input class="mono" bind:value={ask_.values[n]} placeholder="value, number or NULL" autofocus={n === ask_.names[0]} spellcheck="false" autocomplete="off" /></label>
+    {/each}
+  </Modal>
+{/if}
 
 {#if ws.search}
   <div class="reqbar">
@@ -326,7 +376,7 @@
     <div>
       <Icon name="alert" size={28} stroke={1.7} />
       <p class="sel-text">{q.err}</p>
-      <button class="btn fix" disabled={ai.busy} onclick={() => send('', 'fix')}><Icon name="sparkles" />Fix with AI</button>
+      {#if assistant.on}<button class="btn fix" disabled={ai.busy} onclick={() => send('', 'fix')}><Icon name="sparkles" />Fix with AI</button>{/if}
     </div>
   </div>
 {:else if q.res}
@@ -365,6 +415,9 @@
 
 <style>
   .reqbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border-soft); background: var(--surface); }
+  .pfield { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 12.5px; }
+  .pfield input { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; }
+  .pfield input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .reqbar .method { flex: none; width: 84px; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--sunken); color: var(--accent-text); font-size: 12.5px; font-weight: 600; }
   .reqbar .path { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--sunken); color: var(--text); font-size: 12.5px; }
   .reqbar .path:focus, .reqbar .method:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
@@ -375,7 +428,7 @@
   .vresize:focus-visible { outline: none; }
   .gutter { position: sticky; left: 0; z-index: 1; flex: none; min-width: 44px; min-height: 100%; padding: 14px 10px 14px 0; text-align: right; background: var(--surface); color: var(--text-3); font-size: 13px; line-height: 23px; user-select: none; }
   .stack { position: relative; flex: 1; min-width: 0; min-height: 100%; }
-  .hl, .stack textarea { margin: 0; padding: 14px 18px 14px 6px; font-size: 13.5px; line-height: 23px; tab-size: 2; white-space: pre; letter-spacing: 0; }
+  .hl, .stack textarea { margin: 0; padding: 14px 18px 14px 6px; font-size: var(--editor-fs, 13.5px); line-height: 23px; tab-size: var(--tab-size, 2); white-space: pre; letter-spacing: 0; }
   .hl { min-width: 100%; width: max-content; color: var(--text); pointer-events: none; }
   .stack textarea {
     position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; resize: none;

@@ -2,8 +2,17 @@
 use crate::conn::{find, password, Conn};
 use crate::db::{files, Db, Opts};
 use crate::R;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::{collections::HashMap, sync::Mutex};
 use tauri::{AppHandle, State};
+
+/// Set from the Settings page: seconds a query may run (0: no limit), and whether open connections are pinged.
+pub(crate) static QUERY_SECS: AtomicU64 = AtomicU64::new(300);
+pub(crate) static KEEP_ALIVE: AtomicBool = AtomicBool::new(true);
+/// Settings → Table: above this many rows a table's count is the database's estimate (0: always count exactly).
+pub(crate) static ESTIMATE_OVER: AtomicU64 = AtomicU64::new(0);
+/// Settings → Table: show PostGIS geometry as WKT text in a table's Data view.
+pub(crate) static GEOM_WKT: AtomicBool = AtomicBool::new(true);
 
 /// The open connections (by saved connection id) and which one the workspace shows. Every command works on `current`.
 #[derive(Default)]

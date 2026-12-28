@@ -1,6 +1,6 @@
 <script lang="ts">
   // An open table tab: its rows / structure / indexes / diagram, and the footer to switch view, add rows/columns/indexes, or drop it.
-  import { PAGE_SIZES, hiddenColumns, prefs, setHiddenColumns, setPageSize, toggleRowNumbers } from '../../lib/prefs.svelte';
+  import { PAGE_SIZES, general, hiddenColumns, prefs, setHiddenColumns, setPageSize, toggleRowNumbers } from '../../lib/prefs.svelte';
   import { RO, goToPage, loadTable, ws, type View } from '../../lib/workspace.svelte';
   import Grid from '../shared/Grid.svelte';
   import Loader from '../shared/Loader.svelte';
@@ -72,7 +72,7 @@
   function format() {
     if (!draft || !ddlBox) return;
     try {
-      const out = beautify(driver, draft.text);
+      const out = beautify(driver, draft.text, { size: general.indentSize, tabs: general.indentTabs });
       ddlBox.focus();
       ddlBox.select();
       document.execCommand('insertText', false, out); // keeps undo

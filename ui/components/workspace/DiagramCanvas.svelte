@@ -4,6 +4,7 @@
   // Export saves the whole diagram as PNG (twice its size) or SVG, in the theme's colours.
   import { untrack } from 'svelte';
   import { save as saveDialog } from '@tauri-apps/plugin-dialog';
+  import { offerReveal } from '../../lib/dialog';
   import { api, errMsg } from '../../lib/api';
   import { HEAD, ROW, W, svgToPng, toSvg, type Layout } from '../../lib/diagram';
   import { fileName } from '../../lib/kinds';
@@ -28,6 +29,7 @@
   });
 
   let hot = $state<string | null>(null); // the hovered table
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches; // no travelling dots, just one at rest
   const near = $derived(hot ? new Set(shape.links.flatMap((l) => (l.from === hot || l.to === hot ? [l.from, l.to] : [])).concat(hot)) : null);
 
   let exporting = $state(false);
@@ -56,6 +58,7 @@
       if (/\.svg$/i.test(path)) await api.saveText(path, svg);
       else await api.saveBytes(/\.png$/i.test(path) ? path : `${path}.png`, await svgToPng(svg, shape.w, shape.h));
       say(`Exported to ${fileName(path)}`);
+      void offerReveal(path);
     } catch (e) {
       say(`Export failed: ${errMsg(e)}`);
     } finally {
@@ -75,8 +78,14 @@
     <svg width={shape.w} height={shape.h} aria-hidden="true">
       {#each shape.links as l, i (i)}
         {@const on = !!hot && (l.from === hot || l.to === hot)}
-        <g class:on class:dim={!!hot && !on}>
+        <g class:on class:out={on && l.from === hot} class:inn={on && l.from !== hot} class:dim={!!hot && !on}>
           <path d={l.d} />
+          {#if on}
+            {#each still ? [0] : [0, 0.93, 1.87] as lag (lag)}
+              <!-- a dot rides the link from the foreign key to the table it points at; with reduced motion it rests in the middle -->
+              <circle class="dot" r="4.5"><animateMotion dur="2.8s" begin="-{lag}s" repeatCount="indefinite" path={l.d} keyPoints={still ? '0.5;0.5' : '0;1'} keyTimes="0;1" calcMode="linear" /></circle>
+            {/each}
+          {/if}
           <circle class="many" cx={l.a[0]} cy={l.a[1]} r="3.5" />
           <circle class="one" cx={l.b[0]} cy={l.b[1]} r="3.5" />
         </g>
@@ -126,8 +135,13 @@
   circle.many { fill: var(--accent); }
   circle.one { fill: var(--surface); stroke: var(--text-3); stroke-width: 1.5; }
   g { transition: opacity 0.12s; }
-  g.on path { stroke: var(--accent); stroke-width: 2; }
-  g.on circle.one { stroke: var(--accent); }
+  /* the hovered table's links: dashes travel from the foreign key to the table it points at. Purple: its own foreign keys (out); green: tables pointing at it (in) */
+  g.out { --flow: var(--kw); }
+  g.inn { --flow: var(--ok); }
+  g.on path { stroke: var(--flow, var(--accent)); stroke-width: 2; }
+  g.on circle.one { stroke: var(--flow, var(--accent)); }
+  g.on circle.many { fill: var(--flow, var(--accent)); }
+  circle.dot { fill: var(--flow, var(--accent)); stroke: var(--surface); stroke-width: 1.5; }
   g.dim { opacity: 0.15; }
   .box { transition: opacity 0.12s; }
   .box.dim { opacity: 0.35; }

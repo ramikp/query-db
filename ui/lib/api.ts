@@ -76,6 +76,7 @@ export const api = {
   tableData: (table: string, limit: number, offset: number) => invoke<Page>('table_data', { table, limit, offset }),
   /** `limit`: rows to bring back, 0 = all; `total` is set when the result had more. */
   runQuery: (sql: string, limit: number, run?: string) => invoke<Page>('run_query', { sql, limit, run }),
+  setLimits: (querySecs: number, keepAlive: boolean, estimateOver: number, geomWkt: boolean) => invoke<void>('set_limits', { querySecs, keepAlive, estimateOver, geomWkt }),
   cancelQuery: (run: string) => invoke<void>('cancel_query', { run }),
   /** The AI panel: OpenAI-compatible server at `url`. An empty key removes the stored one. */
   aiSetKey: (url: string, key: string) => invoke<void>('ai_set_key', { url, key }),

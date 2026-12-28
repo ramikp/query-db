@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openModal } from '../lib/dialog';
   import Icon from '../components/icons/Icon.svelte';
   import { CATEGORIES, KINDS } from '../lib/kinds';
   import Badge from '../components/shared/Badge.svelte';
@@ -7,7 +8,7 @@
   let { onpick, onclose }: { onpick: (kind: string) => void; onclose: () => void } = $props();
 
   let dlg = $state<HTMLDialogElement>();
-  $effect(() => dlg?.showModal());
+  $effect(() => openModal(dlg));
   let q = $state('');
   let cat = $state<string>('All');
   type K = (typeof KINDS)[number];

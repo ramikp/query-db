@@ -2,11 +2,11 @@ import { format } from 'sql-formatter';
 
 /** The query laid out for reading: SQL one clause per line with upper-case keywords, MongoDB's JSON indented.
  * Throws on text it can't parse, so a query is never half-rewritten. */
-export function beautify(driver: string, src: string): string {
-  if (driver === 'mongodb') return JSON.stringify(JSON.parse(src), null, 2);
+export function beautify(driver: string, src: string, indent = { size: 2, tabs: false }): string {
+  if (driver === 'mongodb') return JSON.stringify(JSON.parse(src), null, indent.tabs ? '\t' : indent.size);
   if (driver === 'neo4j' || driver === 'opensearch' || driver === 'redis') return src; // the formatter would mangle Cypher
   const language = driver === 'postgres' ? 'postgresql' : driver === 'mysql' ? 'mysql' : driver === 'duckdb' ? 'duckdb' : driver === 'mssql' ? 'transactsql' : driver === 'oracle' ? 'plsql' : driver === 'db2' ? 'db2' : driver === 'hana' || driver === 'firebird' ? 'sql' : 'sqlite';
-  return format(src, { language, keywordCase: 'upper', tabWidth: 2 });
+  return format(src, { language, keywordCase: 'upper', tabWidth: indent.size, useTabs: indent.tabs });
 }
 
 // Tiny SQL highlighter for the editor overlay: keywords, functions, strings, numbers, comments.
@@ -408,4 +408,41 @@ export function shoutKeyword(src: string, pos: number): { from: number; to: numb
   const before = src.slice(0, pos - 1 - m[2].length);
   if (/'|--|\/\*|"/.test(before.replace(/'[^']*'|"[^"]*"|--[^\n]*\n|\/\*[\s\S]*?\*\//g, ''))) return null;
   return { from: pos - 1 - m[2].length, to: pos - 1, text: m[2].toUpperCase() };
+}
+
+// Query params: variables like :name in a query, filled in from a dialog before it runs.
+export type ParamFormat = 'colon' | 'dollar' | 'at' | 'brace';
+export const PARAM_FORMATS: [ParamFormat, string, string][] = [['colon', 'Colon :name', ':name'], ['dollar', 'Dollar $name', '$name'], ['at', 'At @name', '@name'], ['brace', 'Braces {{name}}', '{{name}}']];
+const VAR: Record<ParamFormat, string> = {
+  colon: '(?<![:\\w]):([A-Za-z_]\\w*)', // not ::cast
+  dollar: '\\$([A-Za-z_]\\w*)',
+  at: '(?<![@\\w])@([A-Za-z_]\\w*)',
+  brace: '\\{\\{\\s*([A-Za-z_]\\w*)\\s*\\}\\}',
+};
+
+/** Rewrites every variable outside comments (and, unless `inQuotes`, outside 'strings') with fn(name, insideString). */
+function mapParams(sql: string, fmt: ParamFormat, inQuotes: boolean, fn: (name: string, inStr: boolean) => string): string {
+  const v = VAR[fmt];
+  const re = new RegExp(`(--[^\\n]*|/\\*[\\s\\S]*?\\*/)|('(?:[^']|'')*'?|"(?:[^"]|"")*"?)|${v}`, 'g');
+  return sql.replace(re, (m, com, str, name) => {
+    if (com) return m;
+    if (str) return inQuotes && str[0] === "'" ? str.replace(new RegExp(v, 'g'), (_: string, n: string) => fn(n, true)) : m;
+    return fn(name, false);
+  });
+}
+
+/** The variable names in `sql`, in order of first use. */
+export function paramNames(sql: string, fmt: ParamFormat, inQuotes: boolean): string[] {
+  const names = new Set<string>();
+  mapParams(sql, fmt, inQuotes, (n) => (names.add(n), ''));
+  return [...names];
+}
+
+/** `sql` with each variable replaced by its value as a SQL literal: numbers and NULL as typed, anything else quoted. */
+export function bindParams(sql: string, fmt: ParamFormat, inQuotes: boolean, values: Record<string, string>): string {
+  return mapParams(sql, fmt, inQuotes, (n, inStr) => {
+    const v = values[n] ?? '';
+    const q = v.replace(/'/g, "''");
+    return inStr ? q : /^-?\d+(\.\d+)?$/.test(v) ? v : /^null$/i.test(v) ? 'NULL' : `'${q}'`;
+  });
 }

@@ -20,7 +20,7 @@ const DEFAULT_URL = 'http://localhost:11434/v1';
 const keyUrls = (): string[] => JSON.parse(localStorage.getItem('querydb.ai.keys') ?? '[]');
 
 /** A saved server and the model used on it. One per address: that is also how its key is stored. */
-export type Server = { url: string; model: string };
+export type Server = { url: string; model: string; name?: string }; // name: what the user calls it
 function savedServers(): Server[] {
   const list = localStorage.getItem('querydb.ai.servers');
   if (list) return JSON.parse(list);
@@ -38,6 +38,7 @@ export const ai = $state({
   lists: {} as Record<string, Chat[]>, // per connection, filled on first change
   current: {} as Record<string, string>, // the open conversation per connection; '' or unset = a new one
   seen: {} as Record<string, number>, // the session (ws.session) each connection's `current` was chosen in; an older one is forgotten
+  pinned: [] as string[], // tables the user added as context: they go to the model first
   busy: false,
   stopping: false, // Stop was pressed; the call in flight finishes, then the run ends
   steps: [] as Step[], // what the current question is going through; the last one is running
@@ -88,16 +89,22 @@ export function deleteChat(id: string) {
   persist(conn);
 }
 
-export async function saveSettings(url: string, model: string, key: string, rows: boolean) {
+export async function saveSettings(url: string, model: string, key: string, rows: boolean, name = '') {
   if (key) {
     await api.aiSetKey(url, key);
     localStorage.setItem('querydb.ai.keys', JSON.stringify([...new Set([...keyUrls(), url])]));
   }
-  const known = ai.servers.some((s) => s.url === url);
-  storeServers(known ? ai.servers.map((s) => (s.url === url ? { url, model } : s)) : [...ai.servers, { url, model }]);
+  const next = { url, model, ...(name.trim() && { name: name.trim() }) };
+  storeServers(ai.servers.some((s) => s.url === url) ? ai.servers.map((s) => (s.url === url ? next : s)) : [...ai.servers, next]);
   ai.rows = rows;
   localStorage.setItem('querydb.ai.rows', rows ? '1' : '0');
   useServer(url);
+}
+
+/** The Share rows switch applies on its own, whatever the form shows. */
+export function setRows(on: boolean) {
+  ai.rows = on;
+  localStorage.setItem('querydb.ai.rows', on ? '1' : '0');
 }
 
 function storeServers(servers: Server[]) {
@@ -114,17 +121,6 @@ export function useServer(url: string) {
   ai.err = '';
   localStorage.setItem('querydb.ai.url', s.url);
   localStorage.setItem('querydb.ai.model', s.model);
-}
-
-/** Forgets one server and its key. If it was in use, the first one left takes over. */
-export async function removeServer(url: string) {
-  await api.aiSetKey(url, ''); // first: if it fails, the server stays listed
-  storeServers(ai.servers.filter((s) => s.url !== url));
-  if (ai.url !== url) return;
-  if (ai.servers[0]) return useServer(ai.servers[0].url);
-  ai.url = DEFAULT_URL;
-  ai.model = '';
-  for (const k of ['url', 'model']) localStorage.removeItem(`querydb.ai.${k}`);
 }
 
 /** Forgets the servers, models, saved keys and every connection's conversations. `urls`: more addresses that may hold a key. */
@@ -160,8 +156,9 @@ async function schema(text: string, withIndexes: boolean, asked: string) {
   const tables: Table[] = [];
   let size = 0;
   const slot = ai.steps.push({ label: 'Looking at your tables' }) - 1;
-  for (const name of mentionedFirst(all, text)) {
-    if (size > MAX_CHARS) break;
+  const pins = ai.pinned.filter((n) => all.includes(n));
+  for (const name of [...pins, ...mentionedFirst(all.filter((n) => !pins.includes(n)), text)]) {
+    if (size > MAX_CHARS && !pins.includes(name)) break;
     if (at() !== asked) throw new Error('The connection changed. Ask again.'); // reads go to the current one
     if (!known.has(name)) ai.steps[slot] = { label: `Reading columns of ${name}` };
     let t = await columnsOf(known, name).catch(() => null);
@@ -293,7 +290,7 @@ export async function send(question: string, action?: Action, agent?: typeof QUA
   let id = openChat()?.id;
   if (!id) {
     id = crypto.randomUUID();
-    list.push({ id, title: title(ask), at: 0, db: ws.dbName ?? '', msgs: [] });
+    list.push({ id, title: agent ? 'Data quality check' : action ? { explain: 'Explain query', optimize: 'Optimize query', fix: 'Fix query error' }[action] : title(ask), at: 0, db: ws.dbName ?? '', msgs: [] });
   }
   choose(conn, id);
   const chat = list.find((c) => c.id === id)!; // the stored (reactive) copy

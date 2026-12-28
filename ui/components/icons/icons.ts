@@ -62,6 +62,7 @@ export const ICONS = {
   open: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   trash: '<path d="M3.5 6h17M9 6V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V6"/><path d="M5.5 6l1 13.1A2 2 0 0 0 8.5 21h7a2 2 0 0 0 2-1.9l1-13.1"/><path d="M10 10.5v6M14 10.5v6"/>',
   unlock: '<rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 7.75-1.4"/>',
+  save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M17 21v-6.5a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1V21M7 3v4a1 1 0 0 0 1 1h7"/>',
   updown: '<path d="m7.5 9 4.5-4.5L16.5 9M7.5 15l4.5 4.5 4.5-4.5"/>',
 };
 export type IconName = keyof typeof ICONS;

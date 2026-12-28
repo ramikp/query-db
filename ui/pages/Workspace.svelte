@@ -11,10 +11,11 @@
   import type { Conn } from '../lib/api';
   import { fileName, isFile, tagColor } from '../lib/kinds';
   import { ai } from '../lib/ai.svelte';
+  import { assistant } from '../lib/prefs.svelte';
   import AiPanel from '../components/workspace/AiPanel.svelte';
   import { RO, tabLabel, ws } from '../lib/workspace.svelte';
   import Badge from '../components/shared/Badge.svelte';
-  import ThemeToggle from '../components/shared/ThemeToggle.svelte';
+  import SettingsButton from '../components/shared/SettingsButton.svelte';
   import Icon from '../components/icons/Icon.svelte';
   import ConnectionsDialog from '../components/workspace/ConnectionsDialog.svelte';
   import DatabaseDialog from '../components/workspace/DatabaseDialog.svelte';
@@ -85,9 +86,11 @@
     if (ws.histOpen) ai.open = false;
   }
   function toggleAi() {
+    if (!assistant.on) return;
     ai.open = !ai.open;
     if (ai.open) ws.histOpen = false;
   }
+  $effect(() => { if (!assistant.on) ai.open = false; });
   $effect(() => { if (ai.open) ws.histOpen = false; }); // "Fix with AI" opens it too
   const chatOnly = $derived(ai.open && ai.full);
   $effect(() => { ws.tab; ai.full = false; }); // opening or switching a tab has to show it
@@ -156,11 +159,13 @@
       <button class="ghost" class:on={ws.histOpen} aria-expanded={ws.histOpen} aria-controls="hist-panel" aria-label="Query history" data-tip={keys('Query history  ⌘Y')} data-tip-pos="end"
         onclick={toggleHistory}><Icon name="history" size={16} /></button>
     </div>
+    {#if assistant.on}
     <div class="group solo">
-      <button class="ghost" class:on={ai.open} aria-expanded={ai.open} aria-controls="ai-panel" aria-label="AI assistant" data-tip={keys('AI assistant  ⌘J')} data-tip-pos="end" onclick={toggleAi}><Icon name="sparkles" size={16} /></button>
+      <button class="ghost" class:on={ai.open} aria-expanded={ai.open} aria-controls="ai-panel" aria-label="AI Agent" data-tip={keys('AI Agent  ⌘J')} data-tip-pos="end" onclick={toggleAi}><Icon name="sparkles" size={16} /></button>
     </div>
+    {/if}
     <div class="group solo">
-      <ThemeToggle compact />
+      <SettingsButton />
     </div>
   </header>
 
@@ -190,7 +195,7 @@
       <ResizeHandle side="right" key="querydb.historyWidth" label="History width" min={240} max={560} />
       <HistoryPanel />
     {:else if ai.open}
-      {#if !ai.full}<ResizeHandle side="right" key="querydb.aiWidth" label="AI assistant width" min={320} max={720} />{/if}
+      {#if !ai.full}<ResizeHandle side="right" key="querydb.aiWidth" label="AI Agent width" min={320} max={720} />{/if}
       <AiPanel />
     {/if}
   </div>

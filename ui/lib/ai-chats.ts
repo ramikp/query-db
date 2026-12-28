@@ -31,7 +31,15 @@ export function storeChats(conn: string, chats: Chat[]) {
 /** Every connection's conversations. */
 export const clearChats = () => removePrefix(key(''));
 
+/** A short name for a conversation from its first message: no filler or question mark, cut at the first clause, capital first letter. */
 export const title = (text: string) => {
-  const line = text.trim().split('\n')[0];
-  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
+  let t = text.trim().split('\n')[0]
+    .replace(/^(?:(?:hi|hey|hello|ok|okay|so|please|kindly)\b[,!. ]*)+/i, '')
+    .replace(/^(?:can|could|would|will) you (?:please )?/i, '')
+    .replace(/^(?:i (?:want|need|would like) (?:you )?to |i'd like to |help me |let'?s )/i, '')
+    .replace(/^(?:tell me|show me|give me|let me know)\s+/i, 'Show ')
+    .replace(/[?!.\s]+$/, '');
+  t = t.split(/[:;]\s|\s[—–-]\s/)[0].trim() || t; // "Summarize this database: what it stores…" → "Summarize this database"
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return t.length > 48 ? `${t.slice(0, t.lastIndexOf(' ', 47) > 20 ? t.lastIndexOf(' ', 47) : 47)}…` : t || 'New conversation';
 };
