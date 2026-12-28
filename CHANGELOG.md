@@ -4,6 +4,22 @@ Notable changes to QueryDB. The format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
+### Changed
+
+- Settings: one dialog from the gear in any header (or ⌘,) replaces the theme switch. Sections: General, Data Grid, SQL Editor, AI Agent and About, each with a reset button.
+- The AI panel has a provider picker with logos, and GitHub Models lists its models.
+- Passwords and AI keys now live in a single keychain item, so macOS asks for permission once instead of once per connection. Entries saved by older versions are moved over on first use; macOS may ask once after updating.
+
+### Added
+
+- Settings → General: accent colour, reopen the last connection on start, confirm before dangerous statements, check for updates, query time limit and keep connection alive.
+- Settings → Data Grid: NULL text, row density, wrapping, striped rows, monospace, default view of a table, copy row as TSV, CSV or Markdown, auto-hide scrollers, estimated row counts on large tables (Postgres and MySQL) and PostGIS geometry as text.
+- Settings → SQL Editor: font size, auto-save of open queries, upper-case keywords, auto-close brackets and quotes, suggestions, indentation, and query parameters (`:name`, `$name`, `@name` or `{{name}}`) filled in from a dialog before a query runs.
+- Queries stop after a time limit (5 minutes by default; change or turn it off in Settings), and Postgres and MySQL cancel them on the server.
+- The diagram animates the links of the hovered table: purple for its own foreign keys, green for tables that point at it.
+
 ## [1.7.0] - 2026-12-24
 
 ### Fixed
