@@ -270,9 +270,10 @@ impl Db {
             Db::Mssql(_) => format!("ORDER BY (SELECT NULL) OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY"),
             _ => format!("LIMIT {limit} OFFSET {offset}"),
         };
-        let mut grid = self.query(&format!("SELECT * FROM {t} {paging}")).await?;
+        let cols = self.select_list(table).await;
+        let mut grid = self.query(&format!("SELECT {cols} FROM {t} {paging}")).await?;
         grid.affected = 0; // a read changes nothing; SQLite would repeat the count of the last write (after a truncate: "8 rows affected")
-        let total = if offset == 0 { self.scalar(&format!("SELECT COUNT(*) FROM {t}")).await } else { None };
+        let total = if offset == 0 { self.total(table, &t).await } else { None };
         Ok((grid, total))
     }
 
@@ -292,6 +293,41 @@ impl Db {
             Db::My(_) | Db::Sql(_, httpsql::Flavor::Databricks(..)) => format!("`{}`", name.replace('`', "``")),
             _ => format!("\"{}\"", name.replace('"', "\"\"")),
         }
+    }
+
+    /// `*`, except on Postgres with the setting on: PostGIS geometry / geography columns come back as WKT text.
+    async fn select_list(&self, table: &str) -> String {
+        let star = "*".to_string();
+        if !matches!(self, Db::Pg(_)) || !crate::session::GEOM_WKT.load(std::sync::atomic::Ordering::Relaxed) {
+            return star;
+        }
+        let name = table.replace('\'', "''");
+        let Ok(g) = self.query(&format!("SELECT column_name, udt_name FROM information_schema.columns WHERE table_name = '{name}' AND table_schema = ANY(current_schemas(false)) ORDER BY ordinal_position")).await else { return star };
+        if !g.rows.iter().any(|r| matches!(r[1].as_deref(), Some("geometry" | "geography"))) {
+            return star;
+        }
+        g.rows.iter().map(|r| {
+            let c = self.ident(r[0].as_deref().unwrap_or_default());
+            if matches!(r[1].as_deref(), Some("geometry" | "geography")) { format!("ST_AsText({c}) AS {c}") } else { c }
+        }).collect::<Vec<_>>().join(", ")
+    }
+
+    /// The table's row count: exact, or, past the Settings threshold on Postgres / MySQL, the planner's estimate.
+    async fn total(&self, table: &str, t: &str) -> Option<String> {
+        let over = crate::session::ESTIMATE_OVER.load(std::sync::atomic::Ordering::Relaxed);
+        if over > 0 {
+            let name = table.replace('\'', "''");
+            let est = match self {
+                Db::Pg(_) => self.scalar(&format!("SELECT reltuples::bigint FROM pg_class WHERE oid = to_regclass('{}')", t.replace('\'', "''"))).await,
+                Db::My(_) => self.scalar(&format!("SELECT TABLE_ROWS FROM information_schema.TABLES WHERE table_schema = DATABASE() AND table_name = '{name}'")).await,
+                _ => None,
+            };
+            // -1 / NULL: never analysed, so there is no estimate to trust
+            if let Some(n) = est.and_then(|s| s.parse::<i64>().ok()).filter(|n| *n >= 0 && *n as u64 > over) {
+                return Some(n.to_string());
+            }
+        }
+        self.scalar(&format!("SELECT COUNT(*) FROM {t}")).await
     }
 
     async fn scalar(&self, sql: &str) -> Option<String> {

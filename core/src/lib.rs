@@ -33,6 +33,21 @@ pub fn run() {
                     let _ = w.show();
                 }
             });
+            // Keep connection alive: ping every open connection now and then (Settings turns it off).
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                use std::{sync::atomic::Ordering::Relaxed, time::Duration};
+                loop {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    if !session::KEEP_ALIVE.load(Relaxed) {
+                        continue;
+                    }
+                    let dbs: Vec<db::Db> = handle.state::<session::Active>().0.lock().unwrap().all.values().map(|s| s.db.clone()).collect();
+                    for d in dbs {
+                        let _ = tokio::time::timeout(Duration::from_secs(10), d.ping()).await; // a dead one shows when you next use it
+                    }
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -44,6 +59,7 @@ pub fn run() {
             commands::schemas,
             commands::use_schema,
             commands::set_read_only,
+            commands::set_limits,
             commands::server_info,
             commands::indexes,
             commands::ddl,

@@ -1,7 +1,8 @@
 //! The Tauri commands the UI calls (see ui/lib/api.ts), except the window one.
-use crate::conn::{find, keychain, load, save, set_password, Conn};
+use crate::conn::{find, load, save, set_password, Conn};
 use crate::db::{files, mongodb, Db, Grid, Opts};
-use crate::session::{active, open_as, reopen, session, Active, Run, Running};
+use crate::session::{active, open_as, reopen, session, Active, Run, Running, KEEP_ALIVE, QUERY_SECS};
+use std::sync::atomic::Ordering::Relaxed;
 use crate::R;
 use serde::Serialize;
 use std::time::Instant;
@@ -43,7 +44,7 @@ pub(crate) async fn delete_connection(app: AppHandle, state: State<'_, Active>, 
     let mut all = load(&app)?;
     all.retain(|c| c.id != id);
     save(&app, &all)?;
-    let _ = keychain(&id).and_then(|e| e.delete_credential().map_err(|e| e.to_string()));
+    let _ = set_password(&id, String::new()).await;
     Ok(())
 }
 
@@ -206,6 +207,15 @@ pub(crate) async fn table_data(state: State<'_, Active>, table: String, limit: u
     Ok(Page { grid, total, ms: t.elapsed().as_millis() })
 }
 
+/// From the Settings page, at start-up and when changed.
+#[tauri::command]
+pub(crate) fn set_limits(query_secs: u64, keep_alive: bool, estimate_over: u64, geom_wkt: bool) {
+    crate::session::ESTIMATE_OVER.store(estimate_over, Relaxed);
+    crate::session::GEOM_WKT.store(geom_wkt, Relaxed);
+    QUERY_SECS.store(query_secs, Relaxed);
+    KEEP_ALIVE.store(keep_alive, Relaxed);
+}
+
 #[tauri::command]
 /// `limit`: rows to send back (0 = all). `total` is the result's full row count when it was cut short.
 /// `run`: an id to stop this run with (cancel_query).
@@ -216,19 +226,41 @@ pub(crate) async fn run_query(state: State<'_, Active>, running: State<'_, Runni
     }
     let t = Instant::now();
     let limit = if limit == 0 { usize::MAX } else { limit as usize };
-    let result = match &run {
-        Some(id) => {
-            running.0.lock().unwrap().insert(id.clone(), Run::default());
-            let result = db.query_tracked(&sql, limit, |server_id| {
-                let mut all = running.0.lock().unwrap();
-                let r = all.get_mut(id).filter(|r| !r.cancelled)?;
-                r.server = Some((db.clone(), server_id));
-                Some(Forget(&running, id))
-            }).await;
-            running.0.lock().unwrap().remove(id);
-            result
+    let server_id = std::sync::Mutex::new(None::<String>); // to stop the query on the server if it runs out of time
+    let work = async {
+        match &run {
+            Some(id) => {
+                running.0.lock().unwrap().insert(id.clone(), Run::default());
+                let result = db.query_tracked(&sql, limit, |sid| {
+                    let mut all = running.0.lock().unwrap();
+                    let r = all.get_mut(id).filter(|r| !r.cancelled)?;
+                    r.server = Some((db.clone(), sid.clone()));
+                    *server_id.lock().unwrap() = Some(sid);
+                    Some(Forget(&running, id))
+                }).await;
+                running.0.lock().unwrap().remove(id);
+                result
+            }
+            None => db.query_limited(&sql, limit).await,
         }
-        None => db.query_limited(&sql, limit).await,
+    };
+    let secs = QUERY_SECS.load(Relaxed);
+    let result = if secs == 0 {
+        work.await
+    } else {
+        match tokio::time::timeout(std::time::Duration::from_secs(secs), work).await {
+            Ok(r) => r,
+            Err(_) => {
+                if let Some(id) = &run {
+                    running.0.lock().unwrap().remove(id);
+                }
+                let sid = server_id.lock().unwrap().take();
+                if let Some(sid) = sid {
+                    let _ = db.cancel(&sid).await; // Postgres and MySQL; the others just stop being waited for
+                }
+                Err(format!("The query ran longer than {secs} seconds and was stopped. Change the limit in Settings."))
+            }
+        }
     };
     let (grid, n) = result?;
     let total = (n > grid.rows.len()).then(|| n.to_string());
