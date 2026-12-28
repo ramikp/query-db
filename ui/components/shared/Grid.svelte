@@ -7,7 +7,7 @@
   import { rowKey } from '../../lib/cell';
   import { addedSql, counts, idOf, newPending, rowId, rowSql, summary, type Pending, type RowChange } from '../../lib/pending';
   import { keys as keyTip, mod } from '../../lib/platform';
-  import { prefs } from '../../lib/prefs.svelte';
+  import { copyRow, general, prefs } from '../../lib/prefs.svelte';
   import { RO, ws } from '../../lib/workspace.svelte';
   import Icon from '../icons/Icon.svelte';
   import NoRows from '../icons/NoRows.svelte';
@@ -342,7 +342,7 @@
               <td class:nul={v === null} class:r={right[j]} class:changed={set} class:mono={structure && (j === 1 || j === 3)} class:ty-cell={structure && j === 1}
                 title={set ? `${v ?? 'NULL'} (was ${row[j] ?? 'NULL'})` : (v ?? undefined)} class:editing={table && edit?.i === i && edit.col === j} ondblclick={() => start(i, j)}
                 oncontextmenu={(ev) => openMenu(ev, i, j)}>
-                {v ?? 'NULL'}
+                {v ?? general.nullText}
                 {#if table && edit?.i === i && edit.col === j}
                   <input {@attach focus} aria-label={grid.columns[j]} bind:value={edit.value} placeholder={edit.isNull ? 'NULL' : ''}
                     readonly={!!blocked} spellcheck="false" autocomplete="off" onkeydown={onkey} onblur={() => keep()}
@@ -409,7 +409,7 @@
   {#if row}
     <div class="menu ctx" role="menu" aria-label="Cell actions" style:left="{c.x}px" style:top="{c.y}px">
       <button role="menuitem" onclick={() => copy(valueOf(row, c.j) ?? 'NULL')}><Icon name="copy" size={14} />Copy value</button>
-      <button role="menuitem" onclick={() => copy(shown.map((j) => valueOf(row, j) ?? 'NULL').join('\t'))}><Icon name="rows" size={14} />Copy row</button>
+      <button role="menuitem" onclick={() => copy(copyRow(shown.map((j) => valueOf(row, j))))}><Icon name="rows" size={14} />Copy row</button>
       <button role="menuitem" onclick={() => copy(rowJson(row))}><Icon name="code" size={14} />Copy row as JSON</button>
       {#if table}
         <button role="menuitem" disabled={ws.readOnly || busy} title={ws.readOnly ? RO : undefined} onclick={() => start(c.i, c.j)}><Icon name="edit" size={14} />Edit cell</button>
@@ -429,7 +429,7 @@
   /* Every row is exactly --row tall (a set height, rule included), so the lines drawn under the table carry the
      row rules on down the empty space below the last row. local: they scroll with the rows. */
   .scroll {
-    --row: 33px;
+    --row: var(--grid-row, 33px);
     flex: 1; min-height: 0; overflow: auto;
     background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--row) - 1px), var(--border-soft) calc(var(--row) - 1px) var(--row)) local, var(--surface);
   }
@@ -459,13 +459,15 @@
     border-bottom: 1px solid var(--border-soft); border-right: 1px solid var(--border-soft);
     font-size: 13px; font-variant-numeric: tabular-nums;
   }
+  :global(html[data-wrap='1']) td:not(.editing) { white-space: normal; overflow-wrap: anywhere; line-height: 18px; padding-top: 7px; padding-bottom: 7px; }
+  :global(html[data-mono='1']) td { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12px; }
   .r { text-align: right; }
   /* the last, empty column takes the spare width, so the others stay as wide as their values */
   .fill { width: 100%; max-width: none; padding: 0; border-right: 0; }
   td.mono { font-size: 12px; color: var(--text-2); }
   td.ty-cell { color: var(--accent); }
   tbody tr { cursor: default; }
-  tbody tr:nth-child(even) td { background: var(--row-alt); } /* alternate rows */
+  tbody tr:nth-child(even) td { background: var(--stripe, var(--row-alt)); } /* alternate rows */
   tbody tr:hover td { background: var(--row-hover); }
   tbody tr.sel td { background: var(--row-sel); }
   /* Unsaved changes: edited rows amber (the changed cells stronger), new rows green, rows to delete red and struck through. */

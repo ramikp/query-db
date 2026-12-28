@@ -1,11 +1,12 @@
 <script lang="ts">
   // The AI panel, docked like History: saved conversations, asking in plain words, and explain / optimize / fix
   // for the current query. Queries in replies go to the editor, or run here when you press Run.
-  import { ai, chats, deleteChat, files, openChat, prepare, removeServer, resetAll, saveSettings, selectChat, send, stopRun, target, togglePin, useServer, type Action, type Server } from '../../lib/ai.svelte';
+  import { ai, chats, deleteChat, files, openChat, prepare, resetAll, saveSettings, selectChat, send, useServer, stopRun, target, togglePin, type Action } from '../../lib/ai.svelte';
   import { untrack } from 'svelte';
   import { newest, type Chat, type Step } from '../../lib/ai-chats';
   import { canRun, format, parts } from '../../lib/ai';
   import { save as saveDialog } from '@tauri-apps/plugin-dialog';
+  import { offerReveal } from '../../lib/dialog';
   import { api, errMsg, toCsv, type Page } from '../../lib/api';
   import { fileName, isFile } from '../../lib/kinds';
   import { exportName, highlight } from '../../lib/sql';
@@ -13,27 +14,11 @@
   import { storeError } from '../../lib/store';
   import Icon from '../icons/Icon.svelte';
   import Modal from '../shared/Modal.svelte';
+  import Picker from '../shared/Picker.svelte';
+  import ProviderLogo from '../shared/ProviderLogo.svelte';
+  import { isLocal, SERVERS } from '../../lib/ai-servers';
+  import { openSettings } from '../../lib/settings.svelte';
 
-  // Any OpenAI-compatible server works (Custom); these are just the addresses nobody should have to look up.
-  const isLocal = (u: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(u);
-  const SERVERS = [
-    { name: 'Ollama', url: 'http://localhost:11434/v1' },
-    { name: 'LM Studio', url: 'http://localhost:1234/v1' },
-    { name: 'OpenAI', url: 'https://api.openai.com/v1' },
-    { name: 'Anthropic', url: 'https://api.anthropic.com/v1' },
-    { name: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai' },
-    { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1' },
-    { name: 'Groq', url: 'https://api.groq.com/openai/v1' },
-    { name: 'Mistral', url: 'https://api.mistral.ai/v1' },
-    { name: 'DeepSeek', url: 'https://api.deepseek.com/v1' },
-    { name: 'xAI', url: 'https://api.x.ai/v1' },
-    { name: 'Together', url: 'https://api.together.xyz/v1' },
-  ];
-  const GROUPS = [
-    { title: 'On this computer', note: 'No key needed', servers: SERVERS.filter((v) => isLocal(v.url)) },
-    { title: 'Cloud', note: 'With your API key', servers: SERVERS.filter((v) => !isLocal(v.url)) },
-  ];
-  const SUGGESTIONS = ['Summarize what this database stores', 'How are the tables related?', 'Write a query for the 10 newest records'];
 
   const chat = $derived(openChat());
   // Saved conversations: the pinned ones, then the rest, newest first.
@@ -47,22 +32,45 @@
   const count = $derived(ws.objs.filter((o) => o.kind !== 'function').length);
   const local = $derived(isLocal(ai.url));
   const sql = $derived(target());
+  const suggestions = $derived.by(() => {
+    const [a, b] = ws.objs.filter((o) => o.kind !== 'function').map((o) => o.name);
+    return [
+      'Summarize what this database stores',
+      a && b ? `How are ${a} and ${b} related?` : 'How are the tables related?',
+      a ? `Show the 10 newest records in ${a}` : 'Write a query for the 10 newest records',
+    ];
+  });
   const saved = (u: string) => ai.servers.find((s) => s.url === u.trim());
-  const serverName = (u: string) => SERVERS.find((v) => v.url === u)?.name ?? u.replace(/^\w+:\/\/([^/]+).*/, '$1');
 
   let draft = $state('');
   let listing = $state(false); // the conversation list instead of the messages
-  let setup = $state(false);
-  let url = $state(ai.url);
-  let model = $state(ai.model);
-  let key = $state('');
-  let rows = $state(ai.rows);
-  let note = $state('');
-  const isPreset = (u: string) => SERVERS.some((v) => v.url === u);
-  let custom = $state(!isPreset(ai.url)); // "Custom server" stays custom whatever is typed, so no field vanishes
-  const provider = $derived(custom ? undefined : SERVERS.find((v) => v.url === url)); // of the form being filled
-  // Known local servers need no key; a custom one, on this computer or not, may.
-  const keyed = $derived(!provider || !isLocal(url));
+  let models = $state<string[]>([]); // the current server's models, asked when the picker is first used
+  let modelsFor = '';
+  async function loadModels() {
+    if (modelsFor === ai.url) return;
+    modelsFor = ai.url;
+    try { models = await api.aiModels(ai.url, ''); } catch { modelsFor = ''; } // ponytail: no retry UI, focus again retries
+  }
+  let ctx = $state(false); // the Add context popover
+  let ctxQ = $state(''); // the context search
+  const tables = $derived(ws.objs.filter((o) => o.kind !== 'function').map((o) => o.name));
+  let agents = $state(false); // the Agents popover
+  $effect(() => { if (ai.busy) ctx = agents = false; }); // no changing the context or starting an agent mid-run
+  const AGENTS = [{ name: 'Data quality checker', note: 'Looks for empty values, duplicates, broken links and odd values. Type a goal first, or run it as is.', run: () => check() }];
+  function togglePin2(t: string) {
+    ai.pinned = ai.pinned.includes(t) ? ai.pinned.filter((x) => x !== t) : [...ai.pinned, t];
+  }
+  function outside(e: MouseEvent) {
+    if (!(e.target as Element).closest('.pop, .tool')) ctx = agents = false; // a provider or model picker opening closes them
+  }
+  const providerName = (u: string) => saved(u)?.name || SERVERS.find((v) => v.url === u)?.name || u.replace(/^\w+:\/\/([^/]+).*/, '$1');
+  function switchProvider(u: string) {
+    useServer(u);
+    models = []; modelsFor = '';
+  }
+  function switchModel(m: string) {
+    void saveSettings(ai.url, m, '', ai.rows, saved(ai.url)?.name);
+  }
   let copied = $state('');
   // Results of queries run from a reply, by query text. `sure`: a write is waiting for a second click.
   let runs = $state<Record<string, { busy?: boolean; sure?: boolean; err?: string; note?: string; page?: Page }>>({});
@@ -78,6 +86,7 @@
       if (!path) return;
       await api.saveText(path, f.csv);
       f.saved = fileName(path);
+      void offerReveal(path);
       f.err = '';
     } catch (e) {
       f.err = `Save failed: ${errMsg(e)}`;
@@ -94,6 +103,7 @@
       const { grid } = await api.runQuery(text, 0);
       await api.saveText(path, toCsv(grid));
       r.note = `Exported ${grid.rows.length.toLocaleString()} rows to ${fileName(path)}`;
+      void offerReveal(path);
     } catch (e) {
       r.err = `Export failed: ${errMsg(e)}`;
     }
@@ -117,35 +127,7 @@
     r.busy = false;
   }
   let deleting = $state<Chat | null>(null); // waiting for the confirmation
-  let resetting = $state(false); // same, for Reset all
-  let removing = $state<Server | null>(null); // same, for one saved server
   let list = $state<HTMLDivElement>();
-  let models = $state<string[]>([]); // what the server in the form offers; empty: type the name
-  let checking = $state(false);
-  let checked = 0; // only the latest request's answer is kept
-
-  async function loadModels() {
-    const n = ++checked;
-    models = [];
-    note = '';
-    // a cloud server can't be asked without a key, typed now or saved for this address
-    if (!setup || !url.trim() || (!isLocal(url) && !key.trim() && !saved(url))) return void (checking = false);
-    checking = true;
-    try {
-      const found = await api.aiModels(url.trim(), key.trim());
-      if (n === checked) models = found;
-    } catch (e) {
-      if (n === checked) note = errMsg(e);
-    } finally {
-      if (n === checked) checking = false;
-    }
-  }
-  // Ask when the form opens or the provider changes; typing a key or address asks on leaving the field.
-  $effect(() => {
-    setup;
-    provider;
-    untrack(loadModels);
-  });
   let box = $state<HTMLTextAreaElement>();
 
   $effect(() => {
@@ -167,7 +149,7 @@
   });
 
   // A question sent from outside the panel (Fix with AI) must not land behind settings or the list.
-  $effect(() => { if (ai.busy) setup = listing = false; });
+  $effect(() => { if (ai.busy) listing = false; });
 
   // The question box grows with its text.
   $effect(() => {
@@ -179,63 +161,14 @@
 
   function open(id: string) {
     selectChat(id);
-    listing = setup = false;
+    listing = false;
     box?.focus();
-  }
-
-  /** Puts a server in the form: a saved one with its model, or a blank one. */
-  function edit(u: string) {
-    url = u;
-    custom = !isPreset(u);
-    model = saved(u)?.model ?? '';
-    key = note = '';
-    void loadModels(); // two custom servers don't change `provider`, so the effect wouldn't ask
-  }
-
-  function choose(u: string) {
-    useServer(u);
-    edit(u);
-  }
-
-  async function remove(u: string) {
-    await removeServer(u);
-    edit(ai.url);
-    if (!ai.model) setup = false; // none left: back to the connect screen
-  }
-
-  async function reset() {
-    await resetAll(SERVERS.map((v) => v.url));
-    url = ai.url;
-    custom = !isPreset(url);
-    model = key = note = draft = '';
-    rows = true;
-    setup = listing = ai.full = false;
   }
 
   async function copy(text: string) {
     await navigator.clipboard.writeText(text);
     copied = text;
     setTimeout(() => (copied = ''), 1500);
-  }
-
-  async function save(ev: SubmitEvent) {
-    ev.preventDefault();
-    try {
-      await saveSettings(url.trim(), model.trim(), key.trim(), rows);
-      key = note = '';
-      setup = false;
-    } catch (e) {
-      note = errMsg(e);
-    }
-  }
-
-  async function forget() {
-    try {
-      await api.aiSetKey(url.trim(), '');
-      note = 'Key removed.';
-    } catch (e) {
-      note = errMsg(e);
-    }
   }
 
   // The agent takes what's typed as its goal; with an empty box it uses its own.
@@ -311,7 +244,8 @@
   {/each}
 {/snippet}
 
-<aside id="ai-panel" class="panel" class:full={ai.full} aria-label="AI assistant">
+<svelte:window onclick={outside} onkeydown={(e) => e.key === 'Escape' && (ctx = agents = false)} />
+<aside id="ai-panel" class="panel" class:full={ai.full} aria-label="AI Agent">
   {#if ai.full && ai.model}
     <nav class="side" aria-label="Conversations">
       <button class="new" disabled={ai.busy} onclick={() => open('')}><Icon name="plus" />New conversation</button>
@@ -320,108 +254,22 @@
   {/if}
   <div class="main">
   <div class="head">
-    {#if setup}
-      <!-- back to where you came from: the connect screen, the list or the chat -->
-      <button class="icon" onclick={() => { setup = false; url = ai.url; custom = !isPreset(url); model = ai.model; rows = ai.rows; key = note = ''; }} aria-label="Back" data-tip="Back" data-tip-pos="start"><Icon name="back" /></button>
-    {:else if !ai.full && ai.model}<button class="icon" class:on={listing && !setup} aria-pressed={listing && !setup} onclick={() => { listing = setup || !listing; setup = false; }} aria-label="Conversations" data-tip="Conversations" data-tip-pos="start"><Icon name="history" /></button>{/if}
-    <b class="ellipsis">{setup ? 'AI settings' : !ai.model ? 'AI assistant' : listing && !ai.full ? 'Conversations' : (chat?.title ?? 'New conversation')}</b>
+    {#if !ai.full && ai.model}<button class="icon" class:on={listing} aria-pressed={listing} onclick={() => (listing = !listing)} aria-label="Conversations" data-tip="Conversations" data-tip-pos="start"><Icon name="history" /></button>{/if}
+    <b class="ellipsis">{!ai.model ? 'AI Agent' : listing && !ai.full ? 'Conversations' : (chat?.title ?? 'New conversation')}</b>
     {#if !ai.full && ai.model}<button class="icon" disabled={ai.busy} onclick={() => open('')} aria-label="New conversation" data-tip="New conversation" data-tip-pos="end"><Icon name="plus" /></button>{/if}
-    <button class="icon" class:on={setup} aria-expanded={setup} onclick={() => (setup = !setup)} aria-label="AI settings" data-tip="Settings" data-tip-pos="end"><Icon name="settings" /></button>
+    <button class="icon" onclick={() => openSettings('assistant')} aria-label="AI settings" data-tip="Settings" data-tip-pos="end"><Icon name="settings" /></button>
     <button class="icon" aria-pressed={ai.full} onclick={() => (ai.full = !ai.full)} aria-label="Full screen" data-tip={ai.full ? 'Exit full screen' : 'Full screen'} data-tip-pos="end"><Icon name={ai.full ? 'shrink' : 'expand'} /></button>
     <button class="icon" onclick={() => (ai.open = false)} aria-label="Close AI panel" data-tip="Close" data-tip-pos="end"><Icon name="close" stroke={2.2} /></button>
   </div>
 
-  {#if setup}
-    <form class="setup" onsubmit={save}>
-      {#if ai.model}
-        <section>
-          <h4>Servers</h4>
-          <div class="group-box" role="group" aria-label="Saved servers">
-            {#each ai.servers as v (v.url)}
-              <div class="srv" class:on={v.url === ai.url}>
-                <button type="button" class="pick" disabled={ai.busy} aria-pressed={v.url === ai.url} title={v.url} onclick={() => choose(v.url)}>
-                  <span class="logo" aria-hidden="true">{serverName(v.url)[0].toUpperCase()}</span>
-                  <span class="who"><b class="ellipsis">{serverName(v.url)}</b><small class="ellipsis">{v.model}</small></span>
-                  {#if v.url === ai.url}<span class="used"><Icon name="check" size={14} stroke={2.4} /></span>{/if}
-                </button>
-                <button type="button" class="bin" disabled={ai.busy} aria-label="Remove {serverName(v.url)}" data-tip="Remove" data-tip-pos="end" onclick={() => (removing = v)}><Icon name="trash" size={14} /></button>
-              </div>
-            {/each}
-            <button type="button" class="add" onclick={() => edit('')}><span class="logo" aria-hidden="true"><Icon name="plus" size={14} /></span>Add server</button>
-          </div>
-        </section>
-      {:else}
-        <!-- the first time, the connect screen is where you picked -->
-        <div class="provider">
-          <span class="logo" aria-hidden="true">{(provider?.name ?? 'Custom')[0]}</span>
-          <span><b>{provider?.name ?? 'Custom server'}</b><small>{isLocal(url) ? 'Runs on this computer' : 'Cloud, with your API key'}</small></span>
-        </div>
-      {/if}
-      <section>
-        {#if ai.model}<h4>{saved(url) ? 'Connection' : 'New server'}</h4>{/if}
-        <div class="fields">
-          {#if ai.model}
-            <label>Provider
-              <select value={provider?.url ?? ''} onchange={(ev) => edit(ev.currentTarget.value)}>
-                {#each SERVERS as v (v.url)}<option value={v.url}>{v.name}</option>{/each}
-                <option value="">Custom server</option>
-              </select>
-            </label>
-          {/if}
-          {#if !provider}
-            <label>Server URL<input bind:value={url} onchange={loadModels} required spellcheck="false" placeholder="https://example.com/v1" /><small>Any OpenAI-compatible server</small></label>
-          {/if}
-          {#if keyed}
-            <label>API key<input bind:value={key} onchange={loadModels} type="password" autocomplete="off" placeholder={saved(url) ? 'Saved key is kept if left empty' : isLocal(url) ? 'Only if the server asks for one' : 'Paste your key'} /><small>Kept in your system's password store</small></label>
-            {#if saved(url)}<button type="button" class="text unkey" onclick={forget}>Remove saved key</button>{/if}
-          {/if}
-          <label>Model
-            {#if models.length}
-              <select bind:value={model} required>
-                <option value="" disabled>Choose a model</option>
-                {#if model && !models.includes(model)}<option value={model}>{model}</option>{/if}
-                {#each models as m (m)}<option value={m}>{m}</option>{/each}
-              </select>
-              <small class="ok">Connected · {models.length} {models.length === 1 ? 'model' : 'models'}</small>
-            {:else}
-              <input bind:value={model} required spellcheck="false" placeholder="Model name" />
-              <small>{checking ? 'Asking the server for its models…' : isLocal(url) ? 'Start the server to choose from a list' : 'Add your key to choose from a list'}</small>
-            {/if}
-          </label>
-        </div>
-      </section>
-      <section>
-        <h4>Privacy</h4>
-        <div class="group-box">
-          <label class="share"><span>Share result rows<small>The assistant reads the first 30 rows of its own read queries to answer. Off: only column names and row counts.</small></span><input type="checkbox" role="switch" bind:checked={rows} /></label>
-          <p class="private"><Icon name="lock" size={14} /><span>Sends names, column types, indexes, your question and query, and for Fix its error. {rows ? 'Also the first rows of the read queries the assistant runs.' : 'Never table rows.'}</span></p>
-        </div>
-      </section>
-      {#if note}<p class="bad" role="alert">{note}</p>{/if}
-      <button type="submit" class="save">{ai.model ? 'Save' : 'Connect'}</button>
-      {#if ai.model}
-        <div class="reset">
-          <span><b>Reset all</b><small>Servers, API keys and every conversation</small></span>
-          <button type="button" class="pill" disabled={ai.busy} onclick={() => (resetting = true)}>Reset</button>
-        </div>
-      {/if}
-    </form>
-  {:else if !ai.model}
+  {#if !ai.model}
     <div class="setup">
       <div class="hello">
         <span class="mark" aria-hidden="true"><Icon name="sparkles" size={20} stroke={1.7} /></span>
         <h3>Connect an AI model</h3>
-        <p>Pick where your model runs.</p>
+        <p>Add a provider and model in settings.</p>
+        <button class="pill" onclick={() => openSettings('assistant')}><Icon name="settings" size={13} />Open AI settings</button>
       </div>
-      {#each GROUPS as g (g.title)}
-        <section>
-          <h4>{g.title}<span>{g.note}</span></h4>
-          <div class="tiles">
-            {#each g.servers as v (v.url)}<button onclick={() => { url = v.url; custom = false; model = key = note = ''; setup = true; }}><span class="logo" aria-hidden="true">{v.name[0]}</span>{v.name}</button>{/each}
-          </div>
-        </section>
-      {/each}
-      <button class="custom" onclick={() => { url = model = key = note = ''; custom = true; setup = true; }}><Icon name="plus" />Custom server</button>
     </div>
   {:else if listing && !ai.full}
     <div class="list">{@render conversations()}</div>
@@ -464,6 +312,8 @@
                       {:else}<p class="meta">{g.affected ? `${g.affected} row${g.affected === 1 ? '' : 's'} affected` : 'Done'} · {r.page.ms} ms</p>{/if}
                     {/if}
                   </div>
+                {:else if p.ask}
+                  <div class="next"><span>Ask next</span>{#each p.ask as q (q)}<button disabled={ai.busy} onclick={() => submit(q)}>{q}<Icon name="send" size={13} /></button>{/each}</div>
                 {:else}
                   <div class="md sel-text">{@html format(p.text)}</div>
                 {/if}
@@ -475,13 +325,13 @@
       {:else}
         <div class="start">
           <span class="mark" aria-hidden="true"><Icon name="sparkles" size={20} stroke={1.7} /></span>
-          <h3>Ask your database</h3>
-          <p>Describe what you need in plain words and get a query back. It can also explain, speed up or fix the query in your editor.</p>
-          <span class="about">{ws.conn.kind || ws.conn.driver}{ws.dbName && !isFile(ws.conn.driver) ? ` · ${ws.dbName}` : ''} · {count} {ws.noun}{count === 1 ? '' : 's'}</span>
+          <h3>Ask about {ws.dbName && !isFile(ws.conn.driver) ? ws.dbName : ws.conn.name}</h3>
+          <p>Ask in plain words. It reads your {ws.noun}s and columns, runs read-only queries and answers, and never changes data.</p>
+          <span class="about">{ws.conn.kind || ws.conn.driver} · {count} {ws.noun}{count === 1 ? '' : 's'}</span>
           <div class="ideas">
-            {#each SUGGESTIONS as s (s)}<button disabled={ai.busy} onclick={() => submit(s)}>{s}<Icon name="send" size={13} /></button>{/each}
+            {#each suggestions as s (s)}<button disabled={ai.busy} onclick={() => submit(s)}>{s}<Icon name="send" size={13} /></button>{/each}
           </div>
-          <p class="note">{ai.rows ? 'It sees names and column types, and the first rows of the read queries it runs.' : 'It sees names and column types, never your rows.'} It never changes data: statements that write are left for you to run.</p>
+          <p class="note">Tip: press <b>+</b> to focus on specific {ws.noun}s, or open <b>Agents</b> for a data quality check.</p>
         </div>
       {/each}
       {#if ai.busy}
@@ -492,11 +342,10 @@
     </div>
   {/if}
 
-  {#if ai.model && !setup && (ai.full || !listing)}
+  {#if ai.model && (ai.full || !listing)}
   <div class="foot">
-    {#if sql || canRun(ws.conn.driver)}
+    {#if sql}
       <div class="quick">
-        {#if canRun(ws.conn.driver)}<button class="pill agent" disabled={ai.busy} title="An agent that checks for empty values, duplicates, broken links and odd values. Type a goal first, or run it as is." onclick={check}><Icon name="wand" size={12} />Data quality checker</button>{/if}
         {#if sql}
           {#each [['explain', 'Explain query'], ['optimize', 'Optimize'], ['fix', 'Fix error']] as [a, label] (a)}
             {#if a !== 'fix' || ws.cur?.err}<button class="pill" disabled={ai.busy} onclick={() => { listing = false; send('', a as Action); }}>{label}</button>{/if}
@@ -504,35 +353,46 @@
         {/if}
       </div>
     {/if}
-    <div class="ask">
-      <textarea bind:this={box} bind:value={draft} onkeydown={onkey} rows="1" aria-label="Question" placeholder="Ask about this database…"></textarea>
-      <!-- While it works, the send button is Stop: it ends the run after the call in progress. -->
-      {#if ai.busy}
-        <button class="go" disabled={ai.stopping} onclick={stopRun} aria-label={ai.stopping ? 'Stopping' : 'Stop'} data-tip={ai.stopping ? 'Stopping…' : 'Stop'} data-tip-pos="end"><Icon name="stop" size={12} /></button>
-      {:else}
-        <button class="go" disabled={!draft.trim()} onclick={() => submit()} aria-label="Send"><Icon name="send" stroke={2.4} /></button>
+    <div class="ask" class:busy={ai.busy}>
+      {#if ai.pinned.length}
+        <div class="chips">{#each ai.pinned as t (t)}<button class="chip" disabled={ai.busy} onclick={() => togglePin2(t)} aria-label="Remove {t}"><Icon name="table" size={12} />{t}<span aria-hidden="true">×</span></button>{/each}</div>
       {/if}
+      <textarea bind:this={box} bind:value={draft} onkeydown={onkey} rows="2" aria-label="Question" placeholder="Ask about this database…"></textarea>
+      <div class="bar">
+        <button class="tool" disabled={ai.busy} aria-expanded={ctx} aria-label="Add context" data-tip="Add tables as context" data-tip-pos="start" onclick={() => { ctx = !ctx; agents = false; ctxQ = ''; }}><Icon name="plus" size={15} /></button>
+        {#if canRun(ws.conn.driver)}<button class="tool" disabled={ai.busy} aria-expanded={agents} aria-label="Agents" data-tip="Agents" data-tip-pos="start" onclick={() => { agents = !agents; ctx = false; }}><Icon name="wand" size={14} /></button>{/if}
+        <Picker label="Provider" title="Choose a provider" disabled={ai.busy} value={ai.url} items={ai.servers.map((v) => ({ value: v.url, label: providerName(v.url) }))} onpick={switchProvider} foot={{ label: 'Add provider', run: () => openSettings('assistant') }}>
+          {#snippet lead(i)}<ProviderLogo url={i?.value ?? ai.url} size={13} />{/snippet}
+        </Picker>
+        <Picker label="Model" title="Choose a model" disabled={ai.busy} value={ai.model} items={(models.includes(ai.model) ? models : [ai.model, ...models]).map((m) => ({ value: m, label: m }))} onopen={loadModels} onpick={switchModel} empty="No models found" />
+        <!-- While it works, the send button is Stop: it ends the run after the call in progress. -->
+        {#if ai.busy}
+          <button class="go" disabled={ai.stopping} onclick={stopRun} aria-label={ai.stopping ? 'Stopping' : 'Stop'} data-tip={ai.stopping ? 'Stopping…' : 'Stop'} data-tip-pos="end"><Icon name="stop" size={12} /></button>
+        {:else}
+          <button class="go" disabled={!draft.trim()} onclick={() => submit()} aria-label="Send"><Icon name="send" stroke={2.4} /></button>
+        {/if}
+        {#if ctx}
+          <div class="pop" role="dialog" aria-label="Add context">
+            <div class="ptitle"><b>Add {ws.noun}s as context</b>{#if ai.pinned.length}<button onclick={() => (ai.pinned = [])}>Clear</button>{/if}</div>
+            {#if tables.length > 6}<div class="psearch"><Icon name="search" size={13} /><input bind:value={ctxQ} placeholder="Search {ws.noun}s…" aria-label="Search {ws.noun}s" /></div>{/if}
+            <div class="plist">
+              {#each tables.filter((n) => n.toLowerCase().includes(ctxQ.trim().toLowerCase())) as n (n)}<label><input type="checkbox" checked={ai.pinned.includes(n)} onchange={() => togglePin2(n)} /><Icon name="table" size={13} />{n}</label>{:else}<p>No {ws.noun}s found.</p>{/each}
+            </div>
+          </div>
+        {/if}
+        {#if agents}
+          <div class="pop agents" role="dialog" aria-label="Agents">
+            <div class="ptitle"><b>Agents</b></div>
+            {#each AGENTS as g (g.name)}<button onclick={() => { agents = false; g.run(); }}><Icon name="wand" size={14} /><span><b>{g.name}</b><small>{g.note}</small></span></button>{/each}
+          </div>
+        {/if}
+      </div>
     </div>
-    <p class="cloud ellipsis">{#if ai.servers.length > 1}<select aria-label="AI server" disabled={ai.busy} value={ai.url} onchange={(ev) => useServer(ev.currentTarget.value)}>{#each ai.servers as s (s.url)}<option value={s.url}>{serverName(s.url)} · {s.model}</option>{/each}</select>{:else}{ai.model || 'No model set'}{/if} · {local ? 'runs on this computer' : `sends schema${ai.rows ? ', query and result rows' : ' and query'} to ${ai.url.replace(/^\w+:\/\/([^/]+).*/, '$1')}`}</p>
+    <p class="cloud ellipsis">{local ? 'Runs on this computer' : `Sends schema${ai.rows ? ', query and result rows' : ' and query'} to ${ai.url.replace(/^\w+:\/\/([^/]+).*/, '$1')}`}</p>
   </div>
   {/if}
   </div>
 </aside>
-
-{#if resetting}
-  <Modal quiet danger width={380} submit="Reset all" run={reset} onclose={() => (resetting = false)}>
-    {#snippet title()}Reset the AI assistant?{/snippet}
-    <p>Every saved server, its API key and the conversations of every connection will be permanently removed from this computer. Your databases and saved queries aren't affected.</p>
-  </Modal>
-{/if}
-
-{#if removing}
-  {@const s = removing}
-  <Modal quiet danger width={380} submit="Remove server" run={() => remove(s.url)} onclose={() => (removing = null)}>
-    {#snippet title()}Remove {serverName(s.url)}?{/snippet}
-    <p>This server and its saved API key will be removed from this computer. Conversations are kept.</p>
-  </Modal>
-{/if}
 
 {#if deleting}
   {@const c = deleting}
@@ -566,64 +426,12 @@
   .pill { min-height: 28px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
   .pill:hover:not(:disabled) { border-color: var(--text-3); }
   .pill:disabled { opacity: 0.5; cursor: default; }
-  .pill.agent { display: inline-flex; align-items: center; gap: 5px; }
 
-  .setup { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px 14px; }
+  .setup { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 22px; padding: 18px 14px; }
   .full .setup { padding-inline: max(24px, calc((100% - 440px) / 2)); }
-  .setup label { display: flex; flex-direction: column; gap: 6px; color: var(--text); font-size: 12.5px; font-weight: 500; }
-  .setup label small { color: var(--text-3); font-size: 11px; font-weight: 400; }
-  .setup label small.ok { color: var(--ok); }
-  .setup input:not([type='checkbox']), .setup select { height: 36px; min-width: 0; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 400; outline: none; }
-  .setup input:focus, .setup select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
-  .setup p { margin: 0; font-size: 12px; }
-  .save { flex: none; height: 36px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
-  .save:hover { background: var(--accent-hover); }
-  .setup > section { flex: none; }
-  .setup h4 { justify-content: flex-start; }
-  .fields { display: flex; flex-direction: column; gap: 14px; }
-  .unkey { align-self: flex-start; margin: -10px 0 -4px -8px; }
-  .group-box { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
-  .group-box > * + * { border-top: 1px solid var(--border-soft); }
-  .srv { display: flex; align-items: center; }
-  .srv.on { background: var(--sunken); }
-  .srv:hover { background: var(--row-hover); }
-  .pick, .add { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
-  .pick { flex: 1; }
-  .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .who small { color: var(--text-3); font-size: 11.5px; }
-  .used { flex: none; display: flex; color: var(--accent); }
-  .bin { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-right: 6px; border: 0; border-radius: 999px; background: none; color: var(--text-3); cursor: pointer; }
-  .bin:hover:not(:disabled) { background: var(--hover); color: var(--danger); }
-  .add { width: 100%; color: var(--text-2); }
-  .add:hover { background: var(--row-hover); color: var(--text); }
-  .pick:focus-visible, .add:focus-visible, .bin:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .setup label.share { flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px; }
-  .share > span { flex: 1; display: flex; flex-direction: column; gap: 3px; }
-  .share input { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--border); cursor: pointer; transition: background 0.15s; }
-  .share input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
-  .share input:checked { background: var(--accent); }
-  .share input:checked::after { transform: translateX(14px); background: var(--on-accent); }
-  .share input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .private { display: flex; gap: 8px; padding: 10px 12px; background: var(--sunken); color: var(--text-3); line-height: 1.5; }
-  .private :global(svg) { flex: none; margin-top: 2px; }
-  .reset { display: flex; align-items: center; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border-soft); font-size: 12.5px; }
-  .reset > span { flex: 1; display: flex; flex-direction: column; gap: 3px; }
-  .reset small { color: var(--text-3); font-size: 11px; }
-  .reset .pill { color: var(--danger); }
-  .provider { display: flex; align-items: center; gap: 10px; }
-  .provider b { display: block; font-size: 14px; }
-  .provider small { color: var(--text-3); font-size: 11.5px; }
-  .logo { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--hover); color: var(--text); font-size: 12px; font-weight: 600; }
-  .provider .logo { width: 36px; height: 36px; border-radius: 10px; font-size: 14px; }
   .hello { display: flex; flex-direction: column; align-items: center; margin: 8px 0 2px; text-align: center; }
   .hello h3 { margin: 12px 0 0; font-size: 15px; letter-spacing: -0.01em; }
   .hello p { margin-top: 4px; color: var(--text-3); }
-  .setup h4 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 8px; font-size: 12px; font-weight: 600; }
-  .setup h4 span { color: var(--text-3); font-size: 11px; font-weight: 400; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
-  .tiles button, .custom { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
-  .tiles button:hover, .custom:hover { border-color: var(--text-3); background: var(--row-hover); }
-  .custom { flex: none; justify-content: center; border-style: dashed; color: var(--text-2); }
   .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 12px 12px; font-size: 14px; line-height: 1.55; }
   .list p { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .md { line-height: 1.65; overflow-wrap: anywhere; }
@@ -641,7 +449,7 @@
   .md :global(li:has(> b.label)) { margin-left: -18px; padding-left: 0; list-style: none; }
   /* Names read as code without a box each: a list of twenty stays calm. */
   .md :global(code) { font: 13px "SF Mono", ui-monospace, Menlo, monospace; color: var(--kw); }
-  .md :global(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 13.5px; }
+  .md :global(table) { display: table; width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .md :global(:is(th, td)) { padding: 5px 10px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
   .md :global(th) { background: var(--sunken); font-weight: 600; }
   .list p.you { width: fit-content; max-width: 85%; margin: 16px 0 14px auto; padding: 8px 13px; border-radius: 16px 16px 4px 16px; background: var(--hover); }
@@ -665,7 +473,7 @@
   @media (prefers-reduced-motion: reduce) { .work .running span { animation: none; color: var(--text-2); } .turn { transition: none; } }
   .reply > div > :last-child { margin-bottom: 0; }
   .reply > div > .md { margin-bottom: 8px; }
-  .list p.bad, .setup p.bad { color: var(--danger); }
+  .list p.bad { color: var(--danger); }
   .empty { color: var(--text-3); text-align: center; padding: 40px 12px; }
   .start { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; padding: 12px 8px; text-align: center; }
   .mark { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--border); border-radius: 13px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
@@ -677,6 +485,11 @@
   .ideas button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 10px 12px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
   .ideas button + button { border-top: 1px solid var(--border-soft); }
   .ideas button:hover:not(:disabled) { background: var(--row-hover); color: var(--text); }
+  .next { display: flex; flex-direction: column; margin-top: 12px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .next span { padding: 8px 12px 6px; color: var(--text-3); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+  .next button { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 0; border-top: 1px solid var(--border-soft); background: none; color: var(--text-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .next button:hover:not(:disabled) { background: var(--row-hover); color: var(--text); }
+  .next :global(svg) { flex: none; color: var(--text-3); transform: rotate(45deg); }
   .ideas :global(svg) { flex: none; color: var(--text-3); transform: rotate(45deg); }
 
   .code { margin: 12px 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
@@ -719,18 +532,39 @@
   .row:hover { background: var(--row-hover); }
   .row.on { background: var(--hover); }
   .item { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-  .act { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 999px; background: none; color: var(--text-2); cursor: pointer; }
-  .act:hover:not(:disabled) { color: var(--text); background: var(--surface); }
   /* No room taken until wanted, so titles get the whole row. focus-within: still reachable by keyboard. */
   .row:not(:hover, :focus-within) .act, .act:disabled { display: none; }
   .foot { flex: none; padding: 6px 12px 8px; }
-  .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 8px; }
-  .ask { display: flex; align-items: flex-end; gap: 6px; padding: 7px 7px 7px 14px; border: 1px solid var(--border); border-radius: 22px; box-shadow: 0 2px 8px -4px rgba(0, 0, 0, 0.12); transition: border-color 0.15s, box-shadow 0.15s; }
-  .ask:focus-within { border-color: var(--text-3); }
-  .ask textarea:focus-visible { outline: none; }
-  .ask textarea { flex: 1; min-width: 0; padding: 5px 0; border: 0; outline: none; resize: none; background: none; color: var(--text); font: inherit; font-size: 13px; line-height: 18px; }
-  .go { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+  .ask { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 8px 8px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px -14px rgba(0, 0, 0, 0.28); transition: border-color 0.15s, box-shadow 0.15s; }
+  .ask:focus-within { border-color: var(--text-3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 40%, transparent), 0 10px 28px -14px rgba(0, 0, 0, 0.28); }
+  .ask textarea { display: block; width: 100%; min-height: 48px; padding: 0; border: 0; outline: none; resize: none; background: none; color: var(--text); font: inherit; font-size: 14px; line-height: 24px; }
+  .ask textarea::placeholder { color: var(--text-3); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; padding: 0 8px; border: 0; border-radius: 999px; background: var(--accent-soft); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+  .chip:hover { background: var(--hover); }
+  .chip span { color: var(--text-3); font-size: 14px; line-height: 1; }
+  .bar { display: flex; align-items: center; gap: 2px; margin-left: -6px; }
+  .bar .go { margin-left: auto; }
+  .tool { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--text-3); cursor: pointer; }
+  .tool:hover:not(:disabled), .tool[aria-expanded='true'] { background: var(--hover); color: var(--text); }
+  .tool:disabled { opacity: 0.4; cursor: default; }
+  .pop { position: absolute; left: 0; width: min(340px, 100%); bottom: calc(100% + 8px); z-index: 20; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+  .ptitle { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px; }
+  .ptitle b { font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .ptitle button { border: 0; background: none; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; }
+  .ptitle button:hover { color: var(--text); }
+  .psearch { display: flex; align-items: center; gap: 6px; margin: 0 2px 4px; padding: 6px 8px; border-radius: 8px; background: var(--accent-soft); color: var(--text-3); }
+  .psearch input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 12.5px; }
+  .plist { max-height: clamp(56px, calc(100vh - 290px), 200px); overflow-y: auto; }
+  .pop label { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; cursor: pointer; }
+  .pop label:hover { background: var(--hover); }
+  .pop p { margin: 6px; color: var(--text-3); }
+  .pop.agents button { display: flex; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .pop.agents button:hover { background: var(--hover); }
+  .pop.agents span { display: flex; flex-direction: column; gap: 2px; }
+  .pop.agents b { font-weight: 500; }
+  .pop.agents small { color: var(--text-3); font-size: 11.5px; line-height: 1.35; }
+  .go { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
   .go:disabled { opacity: 0.35; cursor: default; }
-  .cloud select { max-width: 60%; border: 0; background: var(--surface); color: var(--text-2); font: inherit; cursor: pointer; }
   .cloud { margin: 6px 4px 0; color: var(--text-3); font-size: 11px; text-align: center; }
 </style>

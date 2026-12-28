@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openModal } from '../../lib/dialog';
   import Icon from '../icons/Icon.svelte';
   // Shared modal for the table/column/index/row dialogs: native <dialog> (Esc, focus trap, backdrop), a title row,
   // the caller's fields, the statement that will run, errors, and Cancel + the main button.
@@ -29,7 +30,7 @@
   let error = $state('');
 
   $effect(() => {
-    dialog?.showModal();
+    openModal(dialog);
   });
 
   async function onsubmit(ev: SubmitEvent) {

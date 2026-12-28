@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openModal } from '../../lib/dialog';
   // Command-palette shell (Connections, Open database): a big search on top, the caller's rows, a hint bar below.
   // Native <dialog>: Esc or a click outside closes it. Rows use the classes styled here: .group, .row > button[role=option]
   // (.on when selected; --k tints it), .logo, .text (b + small), .state, .num, .x (hover action), .none.
@@ -19,7 +20,7 @@
   } = $props();
 
   let dialog = $state<HTMLDialogElement>();
-  $effect(() => dialog?.showModal());
+  $effect(() => openModal(dialog));
 
   export const close = () => dialog?.close();
 </script>

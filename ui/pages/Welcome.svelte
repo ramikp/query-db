@@ -5,10 +5,11 @@
   // Pasting a connection URL here skips the search and opens New connection filled in from it.
   import { keys, mod, vault } from '../lib/platform';
   import Icon from '../components/icons/Icon.svelte';
+  import { general } from '../lib/prefs.svelte';
   import type { Conn } from '../lib/api';
   import { ago, hostOf, isFile, kindColor, kindOf, parseUrl, tagColor, type Prefill } from '../lib/kinds';
   import Badge from '../components/shared/Badge.svelte';
-  import ThemeToggle from '../components/shared/ThemeToggle.svelte';
+  import SettingsButton from '../components/shared/SettingsButton.svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { errMsg, isDesktop } from '../lib/api';
   import { allTags } from '../lib/tags.svelte';
@@ -44,7 +45,7 @@
   let update = $state.raw<Update | null>(null); // raw: a proxy would break the plugin object's private fields
   let updating = $state(false);
   let status = $state(''); // why an install failed
-  if (isDesktop) check().then((u) => (update = u), () => {}); // quiet when it fails: being offline is normal
+  if (isDesktop && general.checkUpdates) check().then((u) => (update = u), () => {}); // quiet when it fails: being offline is normal
 
   async function install() {
     if (!update || updating) return;
@@ -178,8 +179,8 @@
   </aside>
 
   <section class="side">
-    <!-- With nothing saved there is no header (the empty state has the buttons; ⌘N and ⌘O still work), so the theme switch sits in the corner. -->
-    {#if !conns.length}<span class="corner"><ThemeToggle compact /></span>{/if}
+    <!-- With nothing saved there is no header (the empty state has the buttons; ⌘N and ⌘O still work), so the settings button sits in the corner. -->
+    {#if !conns.length}<span class="corner"><SettingsButton /></span>{/if}
     <div class="launcher" class:nav role="presentation" onmouseleave={() => { nav = false; picked = list[0]?.id ?? null; }}>
       <!-- Search and list are one panel: the search bar is its top row. -->
       <div class="panel">
@@ -291,7 +292,7 @@
 
       {#if error}<p class="error sel-text" role="alert">{error}</p>{/if}
       {#if conns.length}
-      <footer>
+      <footer data-tips-up>
         <button onclick={onnew}><Icon name="plus" size={14} stroke={2.4} />New connection<kbd>{keys('⌘N')}</kbd></button>
         <!-- The system picker takes files or folders, not both, so Open asks which. ⌘O goes straight to a file. -->
         <div class="menu-wrap" onfocusout={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) opening = false; }}
@@ -305,7 +306,7 @@
             </div>
           {/if}
         </div>
-        <span class="theme"><ThemeToggle compact /></span>
+        <span class="theme"><SettingsButton /></span>
       </footer>
       {/if}
     </div>
@@ -351,8 +352,8 @@
   footer button { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border: 0; border-radius: 8px; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
   footer button:hover { background: var(--hover); color: var(--text); }
   footer button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  footer :global(svg) { color: var(--text-3); }
   footer .theme { margin-left: auto; display: flex; }
+  footer :global(svg) { color: var(--text-3); }
   /* .menu (app.css) drops downwards; the footer's has to open upwards. */
   footer .menu { top: auto; right: auto; bottom: calc(100% + 6px); left: 0; min-width: 230px; }
   .menu small { font-size: 11px; color: var(--text-3); }

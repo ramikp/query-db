@@ -13,6 +13,9 @@
   import { ws } from './lib/workspace.svelte';
   import { storeChats } from './lib/ai-chats';
   import { initStore } from './lib/store';
+  import Settings from './components/shared/Settings.svelte';
+  import { general } from './lib/prefs.svelte';
+  import { openSettings, settings } from './lib/settings.svelte';
 
   // Pages: home (Welcome: every saved connection) → workspace.
   // New connection is a two-step modal over whichever page is showing: the picker, then the details dialog.
@@ -39,6 +42,7 @@
     }
   }
 
+  let restored = false;
   async function reload() {
     try {
       conns = await track(api.listConnections());
@@ -46,6 +50,11 @@
       error = errMsg(e);
     }
     loaded = true;
+    if (!restored) {
+      restored = true;
+      const last = general.reopenLast ? [...conns].filter((c) => c.last_used).sort((a, b) => +(b.last_used! > a.last_used!) - +(b.last_used! < a.last_used!))[0] : null;
+      if (last) open(last.id).catch(() => {}); // fails quietly: the welcome screen is already showing
+    }
   }
 
   /** Renames a SQLite connection that an older "Open file" named after its whole Windows path. Best effort: opening goes on if it fails. */
@@ -206,6 +215,7 @@
     const k = ev.key.toLowerCase();
     if (k === 'n' && !ev.shiftKey) { ev.preventDefault(); newConnection(); } // Shift: New table
     if (k === 'o') { ev.preventDefault(); openFile(); }
+    if (k === ',' && !settings.open) { ev.preventDefault(); openSettings(); }
   }
 
   // Most recently opened first; never-opened connections after, by name.
@@ -262,6 +272,8 @@
   <!-- No title bar (titleBarStyle Overlay): this strip drags the window. The other pages have their own drag regions. -->
   <!-- Also shows over the workspace while switching connection; the workspace's own work uses the line under its tabs. -->
   <div class="progress" class:on={pending > 0} role="progressbar" aria-label="Loading" aria-hidden={pending === 0}></div>
+
+  {#if settings.open}<Settings />{/if}
 
   {#if picking}
     <DatabasePicker onpick={(k) => { picking = false; edit(null, k); }} onclose={() => (picking = false)} />

@@ -176,3 +176,9 @@ h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
   --h-text: var(--text); --h-soft: var(--text-2); --h-faint: var(--text-3); --h-chip: var(--surface); --h-glow: rgba(245, 165, 36, 0.22);
   background: radial-gradient(120% 70% at 50% 30%, #1a1a1a 0%, #111111 55%, #0a0a0a 100%); border-right-color: var(--border-soft);
 }
+
+/* Settings → Table → Auto hide scrollers: the thumb is invisible until the pointer is over the scrolling area. */
+html[data-scroll='auto'] ::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+html[data-scroll='auto'] ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background: transparent; background-clip: content-box; }
+html[data-scroll='auto'] :hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--text) 28%, transparent); }
+html[data-scroll='auto'] ::-webkit-scrollbar-corner { background: transparent; }

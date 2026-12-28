@@ -5,7 +5,7 @@ import { QueryHistory } from './history.svelte';
 import { counts, summary, type Pending } from './pending';
 import { ask } from '@tauri-apps/plugin-dialog';
 import type { Layout } from './diagram';
-import { prefs } from './prefs.svelte';
+import { general, prefs } from './prefs.svelte';
 import { duration } from './kinds';
 import { getItem, removeItem, setItem } from './store';
 import { idColumn, nextColumnName, typesFor, untitledName, type TableColumn } from './sql';
@@ -95,7 +95,7 @@ export function goToPage(t: TableTab, page: number) {
 }
 
 /** A table tab's fields for showing `o` afresh. */
-const blank = (o: Obj) => ({ name: o.name, kind: o.kind, view: 'data' as View, page: 0, more: false, res: null, total: null, err: '', info: '', types: null });
+const blank = (o: Obj) => ({ name: o.name, kind: o.kind, view: (o.kind === 'table' && ['structure', 'indexes', 'ddl'].includes(general.defaultView) ? general.defaultView : 'data') as View, page: 0, more: false, res: null, total: null, err: '', info: '', types: null });
 
 class Workspace {
   conn = $state.raw<Conn>(null!);
@@ -210,13 +210,14 @@ class Workspace {
     if (!this.conn) return;
     const qs = this.tabs.filter((t): t is QueryTab => t.type === 'query' && !!(t.sql.trim() || t.req));
     const key = this.#queriesKey(this.conn.id);
-    if (!qs.length) return void (getItem(key) !== null && removeItem(key));
+    if (!general.autoSave || !qs.length) return void (getItem(key) !== null && removeItem(key));
     const active = qs.some((t) => t.id === this.tab) ? this.tab : qs[qs.length - 1].id;
     const value = JSON.stringify(qs.map((t) => ({ name: t.name, sql: t.sql, req: t.req, active: t.id === active }))); // a list, like the store's others
     if (getItem(key) !== value) setItem(key, value);
   }
 
   #restoreQueries(id: string) {
+    if (!general.autoSave) return;
     try {
       const saved = JSON.parse(getItem(this.#queriesKey(id)) ?? '[]') as { name: string; sql: string; req?: string; active?: boolean }[];
       if (!saved.length) return;

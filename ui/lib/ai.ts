@@ -109,7 +109,7 @@ export function format(text: string): string {
   return out.join('');
 }
 
-export type Part = { code: boolean; text: string };
+export type Part = { code: boolean; text: string; ask?: string[] }; // ask: follow-up questions, shown as buttons
 
 /** A reply as text and code blocks. Reasoning models' <think> blocks are dropped. */
 export function parts(reply: string): Part[] {
@@ -117,5 +117,11 @@ export function parts(reply: string): Part[] {
     .replace(/<think>[\s\S]*?<\/think>/g, '')
     .split(/```[^\n]*\n([\s\S]*?)```/)
     .map((text, i) => ({ code: i % 2 === 1, text: text.trim() }))
-    .filter((p) => p.text);
+    .filter((p) => p.text)
+    .flatMap((p): Part[] => {
+      const m = p.code ? null : p.text.match(/^(?:#{1,6} *)?\**Ask next:?\**[ \t]*\n([\s\S]*)$/im);
+      if (!m) return [p];
+      const ask = m[1].split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+\.) +/, '').replace(/\*\*|`/g, '').trim()).filter(Boolean);
+      return [{ code: false, text: p.text.slice(0, m.index).trim() }, { code: false, text: '', ask }].filter((q) => q.text || q.ask);
+    });
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openModal } from '../../lib/dialog';
   import { storeChats } from '../../lib/ai-chats';
   import { vault } from '../../lib/platform';
   import Icon from '../icons/Icon.svelte';
@@ -105,7 +106,7 @@
   }
 
   $effect(() => {
-    dialog?.showModal();
+    openModal(dialog);
   });
 
   const current = (): Conn => ({

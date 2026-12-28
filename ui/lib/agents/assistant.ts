@@ -37,6 +37,18 @@ const MAX_CHECKS = 3, MAX_TRIES = 3, SHOWN_ROWS = 15;
 
 /** The step titles: what happened, in plain words. */
 const short = (q: string) => (q.length > 70 ? `${q.slice(0, 69)}…` : q);
+/** Words that ask for a file; a question without one is answered on screen, never exported. */
+export const ASKS_FILE = /\b(export|download|csv|spreadsheet|excel|file)\b/i;
+
+/** A request for a whole-database summary, the only question OVERVIEW is for. */
+export const ASKS_OVERVIEW = /\b(summari[sz]e|summary|overview)\b|what('s| is| does)\b.*\b(database|stores?|in here)\b/i;
+
+export const OVERVIEW = [
+  'For a summary of what the database stores, give a complete, data-based summary from the point of view of someone who has never seen it. Base it on queries you ran, never on table names alone.',
+  'Write: one opening sentence saying what kind of database this is and what it holds; then one section per area (for example Catalog, Customers and staff, Sales), each with a table of Table | Rows | Contents, where Contents names the key columns and what each row is; "How the tables connect" as chains such as Artist → Album → Track from the foreign keys; "Data at a glance" with the real figures you found (date range, totals, distinct countries or categories, top values) in bold; and last a "## Ask next" heading with 3 bullets, each a short question that this data can answer.',
+  'Get the figures first, in as few queries as possible and in one round: one query for the row count of every table (SELECT \'A\' AS t, COUNT(*) AS n FROM A UNION ALL SELECT \'B\', COUNT(*) FROM B ...; string literals in single quotes, table names quoted the way this database needs), then one query for the date range, totals and distinct counts of the main date, amount and category columns. Give every run_query a short purpose. If a query fails, fix it and run it again before answering. Never write "not available" in a table: if a result says its rows are kept private, leave out the Rows column and Data at a glance and say in one sentence that figures need "Share result rows" turned on in the AI settings; otherwise leave out any figure you could not find.',
+].join(' ');
+
 const rows = (n: string) => `${n} row${n === '1' ? '' : 's'}`;
 
 const ROUTER = [
@@ -46,6 +58,7 @@ const ROUTER = [
   '- "change": the user wants data or structure modified (insert, update, delete, create, drop, alter). checks: [].',
   '- "query": the answer needs data from the database (a count, a list, a lookup, a comparison). checks: 1 to 3 short checks, each answerable with ONE read query.',
   '- "export": the user wants the rows as a file (export, download, CSV). checks: exactly one check that describes the rows.',
+  'An overview of what the database stores ("summarize", "what is in here") is a "query": checks are the row count of each table, then the date range and totals of the main date and amount columns, up to 3 checks, each one query that covers many tables (a UNION ALL of counts) or many columns.',
   'A follow-up such as "now by month" continues the earlier request.',
 ].join('\n');
 
@@ -96,6 +109,7 @@ export function assistant(ctx: Ctx, question: string): Promise<AgentResult> {
         ctx.begin('Working out what you need');
         const out = json(await ctx.chat(ROUTER, `${ctx.history}Message: ${question}\n\n${ctx.schema}`));
         s.intent = INTENTS.includes(out?.intent) ? out.intent : 'answer'; // unreadable: answering is safe, nothing is run
+        if (s.intent === 'export' && !ASKS_FILE.test(question)) s.intent = 'query'; // the router guessed a file the user never asked for
         if (!ctx.canRun && (s.intent === 'query' || s.intent === 'export')) s.intent = 'answer'; // nothing can be run here
         if (s.intent === 'query' || s.intent === 'export') {
           const asked = strings(out?.checks).slice(0, s.intent === 'export' ? 1 : MAX_CHECKS);
@@ -161,7 +175,7 @@ export function assistant(ctx: Ctx, question: string): Promise<AgentResult> {
       const base = `You are the assistant inside a database client, for a database that uses ${ctx.lang}. Be brief.`;
       let system: string, user: string;
       if (s.intent === 'query') {
-        system = `${base} Answer the user's question from the findings of the queries already run. Use only facts in the findings; never invent a number. Do not show the SQL unless the user asked for it: the app shows each query. If a check could not be answered, say so and give the query you would use in a fenced code block. If a finding lists no rows, only its row count is known.`;
+        system = `${base} Answer the user's question from the findings of the queries already run. Use only facts in the findings; never invent a number. Do not show the SQL unless the user asked for it: the app shows each query. If a check could not be answered, say so and give the query you would use in a fenced code block. If a finding lists no rows, only its row count is known.${ASKS_OVERVIEW.test(question) ? ` ${OVERVIEW}` : ''}`;
         user = `${ctx.history}Question: ${question}\n\nFindings:\n${findings(s)}`;
       } else if (s.intent === 'export') {
         system = `${base} The user asked for a file. If the findings say the CSV file was made, reply with one short sentence saying what the file holds (like "All orders with their customer names."); the app shows a Download button. Never tell the user to run a query or suggest other tools. If it could not be made, say why in one sentence.`;
