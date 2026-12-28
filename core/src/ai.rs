@@ -56,8 +56,14 @@ pub(crate) async fn ai_chat(url: String, model: String, messages: Vec<Value>, to
 pub(crate) async fn ai_models(url: String, key: String) -> R<Vec<String>> {
     check_url(&url)?;
     let key = if key.is_empty() { password(&account(&url)).await? } else { key };
-    let mut req = client()?.get(endpoint(&url, "models"));
-    if reqwest::Url::parse(&url).is_ok_and(|u| u.host_str() == Some("api.anthropic.com")) {
+    let host = reqwest::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string));
+    // GitHub Models lists its models in a catalog next to the inference address, not under it
+    let list = if host.as_deref() == Some("models.github.ai") { "https://models.github.ai/catalog/models".to_string() } else { endpoint(&url, "models") };
+    let mut req = client()?.get(list);
+    if host.as_deref() == Some("models.github.ai") {
+        req = req.header("accept", "application/vnd.github+json").header("x-github-api-version", "2022-11-28");
+    }
+    if host.as_deref() == Some("api.anthropic.com") {
         // its model list takes Anthropic's own headers, not a bearer token
         req = req.header("x-api-key", key).header("anthropic-version", "2023-06-01");
     } else if !key.is_empty() {
@@ -109,7 +115,7 @@ fn message(ok: bool, body: &str) -> R<Value> {
 
 fn models(ok: bool, body: &str) -> R<Vec<String>> {
     let v: Value = serde_json::from_str(body).unwrap_or_default();
-    match v["data"].as_array() {
+    match v["data"].as_array().or(v.as_array()) { // OpenAI: {"data": [...]}; GitHub Models: a bare array
         Some(list) if ok => {
             let mut names: Vec<String> = list.iter().filter_map(|m| m["id"].as_str().map(str::to_string)).collect();
             names.sort();
@@ -167,5 +173,6 @@ mod tests {
     fn lists_models_sorted() {
         assert_eq!(models(true, r#"{"data":[{"id":"b"},{"id":"a"}]}"#).unwrap(), ["a", "b"]);
         assert_eq!(models(false, r#"{"error":{"message":"bad key"}}"#).unwrap_err(), "bad key");
+        assert_eq!(models(true, r#"[{"id":"openai/gpt-4.1"},{"id":"meta/llama"}]"#).unwrap(), ["meta/llama", "openai/gpt-4.1"]); // GitHub Models: a bare array
     }
 }
